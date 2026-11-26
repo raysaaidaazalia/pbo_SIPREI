@@ -1,0 +1,165 @@
+package ac.id.polinema.frontend;
+
+import ac.id.polinema.backend.AuthService;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPasswordField;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+
+/** Antarmuka Swing untuk pendaftaran akun. */
+public final class Register extends JFrame {
+    private static final int INPUT_COLUMNS = 24;
+    private static final int VERTICAL_PADDING = 20;
+    private static final int HORIZONTAL_PADDING = 28;
+    private static final int ROW_SPACING = 3;
+    private static final float TITLE_SIZE = 18f;
+    private static final Logger LOGGER = Logger.getLogger(Register.class.getName());
+    private final AuthService auth;
+
+    /** Membuat jendela akun dengan layanan autentikasi yang diberikan. */
+    private Register(AuthService auth) {
+        super("Griya Sprei");
+        this.auth = auth;
+        setContentPane(registerPage());
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        pack();
+        setMinimumSize(getSize());
+        setLocationRelativeTo(null);
+    }
+
+    /** Membuka form pendaftaran pada event dispatch thread Swing. */
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new Register(new AuthService()).setVisible(true));
+    }
+
+    private JPanel registerPage() {
+        JPanel form = createForm();
+        JTextField name = new JTextField(INPUT_COLUMNS);
+        JTextField email = new JTextField(INPUT_COLUMNS);
+        JTextField phone = new JTextField(INPUT_COLUMNS);
+        JPasswordField password = new JPasswordField(INPUT_COLUMNS);
+        JPasswordField confirmation = new JPasswordField(INPUT_COLUMNS);
+        addRow(form, title("Buat Akun"));
+        addField(form, "Nama Lengkap", name);
+        addField(form, "Email", email);
+        addField(form, "Nomor HP", phone);
+        addField(form, "Kata Sandi (minimal 8 karakter)", password);
+        addField(form, "Konfirmasi Kata Sandi", confirmation);
+
+        JButton submit = new JButton("Daftar Akun");
+        submit.addActionListener(event -> {
+            String enteredName = name.getText();
+            String enteredEmail = email.getText();
+            String enteredPhone = phone.getText();
+            char[] enteredPassword = password.getPassword();
+            char[] enteredConfirmation = confirmation.getPassword();
+            runRequest(submit, () -> {
+                try {
+                    auth.register(enteredName, enteredEmail, enteredPhone, enteredPassword, enteredConfirmation);
+                } finally {
+                    Arrays.fill(enteredPassword, '\0');
+                    Arrays.fill(enteredConfirmation, '\0');
+                }
+            }, () -> {
+                name.setText("");
+                email.setText("");
+                phone.setText("");
+                password.setText("");
+                confirmation.setText("");
+                JOptionPane.showMessageDialog(this, "Akun berhasil dibuat.");
+                name.requestFocusInWindow();
+            });
+        });
+        confirmation.addActionListener(event -> submit.doClick());
+        addRow(form, submit);
+        return form;
+    }
+
+    private void runRequest(JButton submit, RegistrationRequest request, Runnable onSuccess) {
+        submit.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                request.run();
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    onSuccess.run();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    showError("Proses terhenti. Silakan coba lagi.");
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    if (cause instanceof IllegalArgumentException) {
+                        showError(cause.getMessage());
+                    } else {
+                        LOGGER.log(Level.WARNING, "Gagal memproses akun", cause);
+                        showError(cause instanceof SQLException
+                                ? "Database tidak dapat diakses. Periksa koneksi dan konfigurasi PostgreSQL."
+                                : "Terjadi kesalahan. Silakan coba lagi.");
+                    }
+                } finally {
+                    submit.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    @FunctionalInterface
+    private interface RegistrationRequest {
+        void run() throws SQLException;
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(this, message, "Griya Sprei", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static JPanel createForm() {
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setBorder(BorderFactory.createEmptyBorder(
+                VERTICAL_PADDING, HORIZONTAL_PADDING, VERTICAL_PADDING, HORIZONTAL_PADDING));
+        return form;
+    }
+
+    private static JLabel title(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(label.getFont().deriveFont(Font.BOLD, TITLE_SIZE));
+        return label;
+    }
+
+    private static void addField(JPanel form, String label, JTextField input) {
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(input);
+        addRow(form, caption);
+        addRow(form, input);
+    }
+
+    private static void addRow(JPanel form, java.awt.Component component) {
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.gridx = 0;
+        constraints.gridy = form.getComponentCount();
+        constraints.fill = GridBagConstraints.HORIZONTAL;
+        constraints.weightx = 1;
+        constraints.insets = new Insets(ROW_SPACING, 0, ROW_SPACING, 0);
+        form.add(component, constraints);
+    }
+}

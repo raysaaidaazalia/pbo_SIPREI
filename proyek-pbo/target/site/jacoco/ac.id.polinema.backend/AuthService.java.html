@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">proyek-pbo</a> &gt; <a href="index.source.html" class="el_package">ac.id.polinema.backend</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package ac.id.polinema.backend;
+
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Locale;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+/** Pendaftaran akun pelanggan. */
+<span class="nc" id="L15">public final class AuthService {</span>
+    private static final int MAX_NAME_LENGTH = 100;
+    private static final int MAX_EMAIL_LENGTH = 150;
+    private static final int MIN_PASSWORD_LENGTH = 8;
+    private static final int MAX_PASSWORD_LENGTH = 128;
+    private static final int SALT_BYTES = 16;
+    private static final int HASH_BITS = 256;
+    private static final int PHONE_PARAMETER = 3;
+    private static final int PASSWORD_PARAMETER = 4;
+    private static final int ITERATIONS = 600_000;
+    private static final String HASH_FORMAT = &quot;pbkdf2-sha256-600000&quot;;
+<span class="nc" id="L26">    private final SecureRandom random = new SecureRandom();</span>
+
+    /** Menyimpan akun pelanggan setelah data pendaftaran divalidasi. */
+    public void register(String name, String email, String phone, char[] password, char[] confirmation)
+            throws SQLException {
+<span class="nc" id="L31">        String normalizedName = name.trim();</span>
+<span class="nc" id="L32">        String normalizedPhone = phone.trim();</span>
+<span class="nc" id="L33">        String normalizedEmail = normalizeEmail(email);</span>
+<span class="nc bnc" id="L34" title="All 4 branches missed.">        if (normalizedName.isEmpty() || normalizedName.length() &gt; MAX_NAME_LENGTH) {</span>
+<span class="nc" id="L35">            throw new IllegalArgumentException(&quot;Isi nama lengkap, maksimal 100 karakter.&quot;);</span>
+        }
+<span class="nc bnc" id="L37" title="All 2 branches missed.">        if (!normalizedPhone.matches(&quot;\\+?[0-9]{8,16}&quot;)) {</span>
+<span class="nc" id="L38">            throw new IllegalArgumentException(&quot;Masukkan nomor HP yang valid.&quot;);</span>
+        }
+<span class="nc bnc" id="L40" title="All 4 branches missed.">        if (password.length &lt; MIN_PASSWORD_LENGTH || password.length &gt; MAX_PASSWORD_LENGTH) {</span>
+<span class="nc" id="L41">            throw new IllegalArgumentException(&quot;Gunakan kata sandi 8 sampai 128 karakter.&quot;);</span>
+        }
+<span class="nc bnc" id="L43" title="All 2 branches missed.">        if (!Arrays.equals(password, confirmation)) {</span>
+<span class="nc" id="L44">            throw new IllegalArgumentException(&quot;Konfirmasi kata sandi tidak cocok.&quot;);</span>
+        }
+
+<span class="nc" id="L47">        byte[] salt = new byte[SALT_BYTES];</span>
+<span class="nc" id="L48">        random.nextBytes(salt);</span>
+<span class="nc" id="L49">        byte[] hash = hash(password, salt);</span>
+<span class="nc" id="L50">        String sql = &quot;INSERT INTO public.\&quot;user\&quot; (nama, email, no_hp, password, role) &quot;</span>
+                + &quot;VALUES (?, ?, ?, ?, 'CUSTOMER')&quot;;
+<span class="nc" id="L52">        try (Connection connection = DBHelper.getConnection();</span>
+<span class="nc" id="L53">                PreparedStatement statement = connection.prepareStatement(sql)) {</span>
+<span class="nc" id="L54">            statement.setString(1, normalizedName);</span>
+<span class="nc" id="L55">            statement.setString(2, normalizedEmail);</span>
+<span class="nc" id="L56">            statement.setString(PHONE_PARAMETER, normalizedPhone);</span>
+<span class="nc" id="L57">            Base64.Encoder encoder = Base64.getEncoder();</span>
+<span class="nc" id="L58">            statement.setString(PASSWORD_PARAMETER, HASH_FORMAT + &quot;$&quot; + encoder.encodeToString(salt)</span>
+<span class="nc" id="L59">                    + &quot;$&quot; + encoder.encodeToString(hash));</span>
+<span class="nc" id="L60">            statement.executeUpdate();</span>
+<span class="nc" id="L61">        } catch (SQLException exception) {</span>
+<span class="nc bnc" id="L62" title="All 2 branches missed.">            if (&quot;23505&quot;.equals(exception.getSQLState())) {</span>
+<span class="nc" id="L63">                throw new IllegalArgumentException(&quot;Email sudah terdaftar.&quot;);</span>
+            }
+<span class="nc" id="L65">            throw exception;</span>
+        } finally {
+<span class="nc" id="L67">            Arrays.fill(hash, (byte) 0);</span>
+        }
+<span class="nc" id="L69">    }</span>
+
+    private static String normalizeEmail(String email) {
+<span class="nc" id="L72">        String normalized = email.trim().toLowerCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L73" title="All 4 branches missed.">        if (normalized.length() &gt; MAX_EMAIL_LENGTH || !normalized.matches(&quot;[^@\\s]+@[^@\\s]+\\.[^@\\s]+&quot;)) {</span>
+<span class="nc" id="L74">            throw new IllegalArgumentException(&quot;Masukkan alamat email yang valid.&quot;);</span>
+        }
+<span class="nc" id="L76">        return normalized;</span>
+    }
+
+    private static byte[] hash(char[] password, byte[] salt) {
+<span class="nc" id="L80">        PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, HASH_BITS);</span>
+        try {
+<span class="nc" id="L82">            return SecretKeyFactory.getInstance(&quot;PBKDF2WithHmacSHA256&quot;).generateSecret(spec).getEncoded();</span>
+<span class="nc" id="L83">        } catch (GeneralSecurityException exception) {</span>
+<span class="nc" id="L84">            throw new IllegalStateException(&quot;Algoritma kata sandi tidak tersedia.&quot;, exception);</span>
+        } finally {
+<span class="nc" id="L86">            spec.clearPassword();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
