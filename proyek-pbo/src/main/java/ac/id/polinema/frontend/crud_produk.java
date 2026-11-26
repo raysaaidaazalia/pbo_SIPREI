@@ -12,8 +12,8 @@ import javax.swing.table.DefaultTableModel;
 
 public class crud_produk {
 
-    static final String[] KATEGORI_ENUM = {"SPREI", "BED_COVER", "SARUNG_BANTAL", "SARUNG_GULING", "SARUNG_BANTAL_GULING"};
-    static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover", "Sarung Bantal", "Sarung Guling", "Sarung Bantal & Guling"};
+    static final String[] KATEGORI_ENUM = {"SPREI","BED_COVER","SARUNG_BANTAL_GULING"};
+    static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover",  "Sarung Bantal & Guling"};
     static final String[] KAIN_ENUM = {"TENCEL", "KATUN_JEPANG", "KATUN_LOKAL", "MICROTENCEL", "MICROTEX"};
     static final String[] KAIN_LABEL = {"-- Pilih jenis kain --", "Tencel", "Katun Jepang", "Katun Lokal", "Microtencel", "Microtex"};
 
