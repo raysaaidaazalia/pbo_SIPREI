@@ -10,6 +10,8 @@ import java.util.Base64;
 import java.util.Locale;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import java.security.MessageDigest;
+import java.sql.ResultSet;
 
 /** Pendaftaran akun pelanggan. */
 public final class AuthService {
@@ -23,6 +25,8 @@ public final class AuthService {
     private static final int PASSWORD_PARAMETER = 4;
     private static final int ITERATIONS = 600_000;
     private static final String HASH_FORMAT = "pbkdf2-sha256-600000";
+    private static final int HASH_PARTS = 3;
+    private static final String LOGIN_FAILED = "Email atau kata sandi salah.";
     private final SecureRandom random = new SecureRandom();
 
     /** Menyimpan akun pelanggan setelah data pendaftaran divalidasi. */
@@ -68,12 +72,70 @@ public final class AuthService {
         }
     }
 
+    /**
+     * Memeriksa email dan kata sandi, lalu mengembalikan data akun yang berhasil
+     * masuk.
+     */
+    public User login(String email, char[] password) throws SQLException {
+        String normalizedEmail = normalizeEmail(email);
+        if (password.length == 0 || password.length > MAX_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException(LOGIN_FAILED);
+        }
+        String sql = "SELECT nama, email, no_hp, password, role::text AS role "
+                + "FROM public.\"user\" WHERE email = ?";
+        try (Connection connection = DBHelper.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, normalizedEmail);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) {
+                    // Tetap hitung hash agar waktu respons tidak membocorkan email yang terdaftar.
+                    Arrays.fill(hash(password, new byte[SALT_BYTES]), (byte) 0);
+                    throw new IllegalArgumentException(LOGIN_FAILED);
+                }
+                if (!matches(password, result.getString("password"))) {
+                    throw new IllegalArgumentException(LOGIN_FAILED);
+                }
+                User user = new User();
+                user.setNama(result.getString("nama"));
+                user.setEmail(result.getString("email"));
+                user.setNoHp(result.getString("no_hp"));
+                user.setRole(result.getString("role"));
+                return user;
+            }
+        }
+    }
+
     private static String normalizeEmail(String email) {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         if (normalized.length() > MAX_EMAIL_LENGTH || !normalized.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
             throw new IllegalArgumentException("Masukkan alamat email yang valid.");
         }
         return normalized;
+    }
+
+    private static boolean matches(char[] password, String stored) {
+        String[] parts = stored == null ? new String[0] : stored.split("\\$");
+        if (parts.length != HASH_PARTS || !HASH_FORMAT.equals(parts[0])) {
+            return false;
+        }
+        byte[] salt;
+        byte[] expected;
+        try {
+            Base64.Decoder decoder = Base64.getDecoder();
+            salt = decoder.decode(parts[1]);
+            expected = decoder.decode(parts[2]);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        if (salt.length == 0) {
+            return false;
+        }
+        byte[] actual = hash(password, salt);
+        try {
+            return MessageDigest.isEqual(expected, actual);
+        } finally {
+            Arrays.fill(actual, (byte) 0);
+        }
     }
 
     private static byte[] hash(char[] password, byte[] salt) {

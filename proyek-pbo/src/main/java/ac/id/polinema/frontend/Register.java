@@ -32,7 +32,7 @@ public final class Register extends JFrame {
     private final AuthService auth;
 
     /** Membuat jendela akun dengan layanan autentikasi yang diberikan. */
-    private Register(AuthService auth) {
+    Register(AuthService auth) {
         super("Griya Sprei");
         this.auth = auth;
         setContentPane(registerPage());
@@ -76,18 +76,23 @@ public final class Register extends JFrame {
                     Arrays.fill(enteredConfirmation, '\0');
                 }
             }, () -> {
-                name.setText("");
-                email.setText("");
-                phone.setText("");
-                password.setText("");
-                confirmation.setText("");
-                JOptionPane.showMessageDialog(this, "Akun berhasil dibuat.");
-                name.requestFocusInWindow();
+                JOptionPane.showMessageDialog(this, "Akun berhasil dibuat. Silakan masuk.");
+                openLogin(enteredEmail.trim());
             });
         });
         confirmation.addActionListener(event -> submit.doClick());
         addRow(form, submit);
+
+        JButton toLogin = new JButton("Sudah punya akun? Masuk");
+        toLogin.addActionListener(event -> openLogin(""));
+        addRow(form, toLogin);
         return form;
+    }
+
+    /** Menutup form pendaftaran dan membuka form login. */
+    private void openLogin(String email) {
+        new Login(auth, email).setVisible(true);
+        dispose();
     }
 
     private void runRequest(JButton submit, RegistrationRequest request, Runnable onSuccess) {
