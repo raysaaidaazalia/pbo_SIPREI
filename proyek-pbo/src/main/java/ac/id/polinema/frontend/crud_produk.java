@@ -161,6 +161,7 @@ public class crud_produk {
     scrollTabel.setBounds(20, 425, 700, 210);
     frame.add(scrollTabel);
 
+    RoseTheme.apply(frame.getContentPane());
     frame.setVisible(true);
 }
 }

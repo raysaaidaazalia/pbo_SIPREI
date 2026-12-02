@@ -42,6 +42,7 @@ public final class Login extends JFrame {
         super("Login - Griya Sprei");
         this.auth = auth;
         setContentPane(loginPage(email));
+        RoseTheme.apply(getContentPane());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         pack();
         setResizable(false);

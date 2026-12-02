@@ -62,6 +62,7 @@ public final class FormPemesanan extends JFrame {
                 + "Total tagihan diinformasikan setelah admin memverifikasi pesanan."), LBL_INFO);
         Bantu.tombol(layar, "Batal", BTN_BATAL).addActionListener(event -> dispose());
         Bantu.tombol(layar, "Buat Pesanan", BTN_BUAT).addActionListener(event -> buatPesanan());
+        RoseTheme.apply(layar);
 
         try {
             isianProduk.isiProduk(new Produk().getAll(), idProduk);

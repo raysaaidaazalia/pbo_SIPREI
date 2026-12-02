@@ -93,6 +93,7 @@ public class EditProduk extends JFrame {
         cmbKategori.addActionListener(e -> aturTinggiKaret());
         aturTinggiKaret();
         tampilkanData();
+        RoseTheme.apply(getContentPane());
     }
 
     private void addLabel(String text, int x, int y, int width) {

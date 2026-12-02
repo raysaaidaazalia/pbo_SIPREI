@@ -36,6 +36,7 @@ public final class Register extends JFrame {
         super("Griya Sprei");
         this.auth = auth;
         setContentPane(registerPage());
+        RoseTheme.apply(getContentPane());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         pack();
         setMinimumSize(getSize());
