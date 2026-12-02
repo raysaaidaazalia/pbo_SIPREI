@@ -78,7 +78,13 @@ public final class AuthService {
      */
     public User login(String email, char[] password) throws SQLException {
         String normalizedEmail = normalizeEmail(email);
-        if (password.length == 0 || password.length > MAX_PASSWORD_LENGTH) {
+        if (password.length == 0) {
+            throw new IllegalArgumentException("Kata sandi harus diisi.");
+        }
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException("Kata sandi minimal 8 karakter.");
+        }
+        if (password.length > MAX_PASSWORD_LENGTH) {
             throw new IllegalArgumentException(LOGIN_FAILED);
         }
         String sql = "SELECT nama, email, no_hp, password, role::text AS role "
