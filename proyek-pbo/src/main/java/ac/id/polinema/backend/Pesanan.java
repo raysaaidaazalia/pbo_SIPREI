@@ -1,0 +1,258 @@
+package ac.id.polinema.backend;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Data satu pesanan (pemesan, alamat, pengiriman, dan satu item produk) beserta penyimpanannya.
+ * Harga belum diisi saat pesanan dibuat; tagihan ditetapkan admin saat verifikasi.
+ * Contoh: {@code new Pesanan.Crud().simpan(pesanan)}.
+ */
+public final class Pesanan {
+    private long idUser;
+    private String alamat;
+    private String catatanAlamat;
+    private Metode metode;
+    private Item item;
+
+    public long getIdUser() {
+        return idUser;
+    }
+
+    public void setIdUser(long idUser) {
+        this.idUser = idUser;
+    }
+
+    public String getAlamat() {
+        return alamat;
+    }
+
+    public void setAlamat(String alamat) {
+        this.alamat = alamat;
+    }
+
+    public String getCatatanAlamat() {
+        return catatanAlamat;
+    }
+
+    public void setCatatanAlamat(String catatanAlamat) {
+        this.catatanAlamat = catatanAlamat;
+    }
+
+    public Metode getMetode() {
+        return metode;
+    }
+
+    public void setMetode(Metode metode) {
+        this.metode = metode;
+    }
+
+    public Item getItem() {
+        return item;
+    }
+
+    public void setItem(Item item) {
+        this.item = item;
+    }
+
+    /** Metode pengiriman, sama dengan tipe enum metode_pengiriman_enum di database. */
+    public enum Metode {
+        /** Kurir instan Gojek. */
+        INSTANT_GOJEK("Instant Gojek"),
+        /** Ekspedisi JNE. */
+        EKSPEDISI_JNE("Ekspedisi JNE"),
+        /** Ekspedisi JNT. */
+        EKSPEDISI_JNT("Ekspedisi J&T");
+
+        private final String label;
+
+        Metode(String label) {
+            this.label = label;
+        }
+
+        /** Teks yang tampil di form. */
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Tipe ukuran, sama dengan tipe enum tipe_ukuran_enum di database. */
+    public enum TipeUkuran {
+        /** Memakai ukuran standar produk. */
+        STANDAR("Standar"),
+        /** Ukuran ditentukan pelanggan. */
+        CUSTOM("Custom");
+
+        private final String label;
+
+        TipeUkuran(String label) {
+            this.label = label;
+        }
+
+        /** Teks yang tampil di form. */
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Produk yang dipesan (satu baris tabel detail_pesanan). */
+    public static final class Item {
+        private final int idProduk;
+        private final TipeUkuran tipe;
+        private final int jumlah;
+        private int panjang;
+        private int lebar;
+        private Integer tinggi;
+        private int sarungBantal;
+        private int sarungGuling;
+        private String catatan;
+
+        /** Membuat item untuk produk, tipe ukuran, dan jumlah tertentu. */
+        public Item(int idProduk, TipeUkuran tipe, int jumlah) {
+            this.idProduk = idProduk;
+            this.tipe = tipe;
+            this.jumlah = jumlah;
+        }
+
+        /** Mengisi ukuran dalam cm; tinggi karet boleh null jika produk bukan sprei. */
+        public void setUkuran(int panjangCm, int lebarCm, Integer tinggiCm) {
+            panjang = panjangCm;
+            lebar = lebarCm;
+            tinggi = tinggiCm;
+        }
+
+        /** Mengisi jumlah tambahan sarung bantal dan sarung guling. */
+        public void setTambahan(int jumlahSarungBantal, int jumlahSarungGuling) {
+            sarungBantal = jumlahSarungBantal;
+            sarungGuling = jumlahSarungGuling;
+        }
+
+        public void setCatatan(String catatan) {
+            this.catatan = catatan;
+        }
+
+        public int getIdProduk() {
+            return idProduk;
+        }
+
+        public TipeUkuran getTipe() {
+            return tipe;
+        }
+
+        public int getJumlah() {
+            return jumlah;
+        }
+
+        public int getPanjang() {
+            return panjang;
+        }
+
+        public int getLebar() {
+            return lebar;
+        }
+
+        public Integer getTinggi() {
+            return tinggi;
+        }
+
+        public int getSarungBantal() {
+            return sarungBantal;
+        }
+
+        public int getSarungGuling() {
+            return sarungGuling;
+        }
+
+        public String getCatatan() {
+            return catatan;
+        }
+    }
+
+    /** Menyimpan pesanan baru ke tabel pesanan dan detail_pesanan. */
+    public static final class Crud {
+        private static final String INSERT_PESANAN = "INSERT INTO public.pesanan (id_user, alamat_pengiriman, "
+                + "catatan_alamat, metode_pengiriman) VALUES (?, ?, ?, CAST(? AS metode_pengiriman_enum)) "
+                + "RETURNING id_pesanan";
+        private static final String INSERT_DETAIL = "INSERT INTO public.detail_pesanan (id_pesanan, id_produk, "
+                + "tipe_ukuran, jumlah, panjang, lebar, tinggi, tambah_sarban, tambah_sargul, catatan_pesanan) "
+                + "VALUES (?, ?, CAST(? AS tipe_ukuran_enum), ?, ?, ?, ?, ?, ?, ?)";
+        private static final String UPDATE_INVOICE = "UPDATE public.pesanan SET no_invoice = 'INV-' "
+                + "|| to_char(tanggal_pesan, 'YYYYMMDD') || '-' || lpad(id_pesanan::text, 4, '0') "
+                + "WHERE id_pesanan = ? RETURNING no_invoice";
+
+        /**
+         * Menyimpan pesanan dan itemnya dalam satu transaksi; jika salah satu gagal, semuanya dibatalkan.
+         * Status awal pesanan MENUNGGU_VERIFIKASI (nilai default kolom). Hasilnya nomor invoice.
+         */
+        public String simpan(Pesanan pesanan) throws SQLException {
+            try (Connection connection = DBHelper.getConnection()) {
+                connection.setAutoCommit(false);
+                try {
+                    int idPesanan = simpanPesanan(connection, pesanan);
+                    simpanItem(connection, idPesanan, pesanan.getItem());
+                    String invoice = buatInvoice(connection, idPesanan);
+                    connection.commit();
+                    return invoice;
+                } catch (SQLException exception) {
+                    connection.rollback();
+                    throw exception;
+                }
+            }
+        }
+
+        private static int simpanPesanan(Connection connection, Pesanan pesanan) throws SQLException {
+            List<Object> params = new ArrayList<>();
+            params.add(pesanan.getIdUser());
+            params.add(pesanan.getAlamat());
+            params.add(pesanan.getCatatanAlamat());
+            params.add(pesanan.getMetode().name());
+            try (PreparedStatement statement = connection.prepareStatement(INSERT_PESANAN)) {
+                isiParameter(statement, params);
+                try (ResultSet result = statement.executeQuery()) {
+                    result.next();
+                    return result.getInt(1);
+                }
+            }
+        }
+
+        private static void simpanItem(Connection connection, int idPesanan, Item item) throws SQLException {
+            List<Object> params = new ArrayList<>();
+            params.add(idPesanan);
+            params.add(item.getIdProduk());
+            params.add(item.getTipe().name());
+            params.add(item.getJumlah());
+            params.add(item.getPanjang());
+            params.add(item.getLebar());
+            params.add(item.getTinggi());
+            params.add(item.getSarungBantal());
+            params.add(item.getSarungGuling());
+            params.add(item.getCatatan());
+            try (PreparedStatement statement = connection.prepareStatement(INSERT_DETAIL)) {
+                isiParameter(statement, params);
+                statement.executeUpdate();
+            }
+        }
+
+        private static String buatInvoice(Connection connection, int idPesanan) throws SQLException {
+            try (PreparedStatement statement = connection.prepareStatement(UPDATE_INVOICE)) {
+                statement.setInt(1, idPesanan);
+                try (ResultSet result = statement.executeQuery()) {
+                    result.next();
+                    return result.getString(1);
+                }
+            }
+        }
+
+        private static void isiParameter(PreparedStatement statement, List<Object> params) throws SQLException {
+            for (int i = 0; i < params.size(); i++) {
+                statement.setObject(i + 1, params.get(i));
+            }
+        }
+    }
+}
