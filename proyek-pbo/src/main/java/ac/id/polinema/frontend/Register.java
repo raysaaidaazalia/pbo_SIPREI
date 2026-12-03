@@ -30,11 +30,18 @@ public final class Register extends JFrame {
     private static final float TITLE_SIZE = 18f;
     private static final Logger LOGGER = Logger.getLogger(Register.class.getName());
     private final AuthService auth;
+    private final boolean admin;
 
-    /** Membuat jendela akun dengan layanan autentikasi yang diberikan. */
+    /** Membuat jendela pendaftaran customer. */
     Register(AuthService auth) {
-        super("Griya Sprei");
+        this(auth, false);
+    }
+
+    /** Membuat jendela pendaftaran; {@code admin} true menambah verifikasi admin aktif. */
+    Register(AuthService auth, boolean admin) {
+        super(admin ? "Daftar Admin - Griya Sprei" : "Griya Sprei");
         this.auth = auth;
+        this.admin = admin;
         setContentPane(registerPage());
         RoseTheme.apply(getContentPane());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -53,9 +60,15 @@ public final class Register extends JFrame {
         JTextField name = new JTextField(INPUT_COLUMNS);
         JTextField email = new JTextField(INPUT_COLUMNS);
         JTextField phone = new JTextField(INPUT_COLUMNS);
+        JTextField activeAdminEmail = new JTextField(INPUT_COLUMNS);
+        JPasswordField activeAdminPassword = new JPasswordField(INPUT_COLUMNS);
         JPasswordField password = new JPasswordField(INPUT_COLUMNS);
         JPasswordField confirmation = new JPasswordField(INPUT_COLUMNS);
-        addRow(form, title("Buat Akun"));
+        addRow(form, title(admin ? "Buat Akun Admin" : "Buat Akun"));
+        if (admin) {
+            addField(form, "Email Admin Aktif", activeAdminEmail);
+            addField(form, "Kata Sandi Admin Aktif", activeAdminPassword);
+        }
         addField(form, "Nama Lengkap", name);
         addField(form, "Email", email);
         addField(form, "Nomor HP", phone);
@@ -67,14 +80,23 @@ public final class Register extends JFrame {
             String enteredName = name.getText();
             String enteredEmail = email.getText();
             String enteredPhone = phone.getText();
+            String enteredAdminEmail = activeAdminEmail.getText();
+            char[] enteredAdminPassword = activeAdminPassword.getPassword();
             char[] enteredPassword = password.getPassword();
             char[] enteredConfirmation = confirmation.getPassword();
             runRequest(submit, () -> {
                 try {
-                    auth.register(enteredName, enteredEmail, enteredPhone, enteredPassword, enteredConfirmation);
+                    if (admin) {
+                        auth.registerAdmin(enteredName, enteredEmail, enteredPhone, enteredPassword,
+                                enteredConfirmation, enteredAdminEmail, enteredAdminPassword);
+                    } else {
+                        auth.register(enteredName, enteredEmail, enteredPhone, enteredPassword,
+                                enteredConfirmation);
+                    }
                 } finally {
                     Arrays.fill(enteredPassword, '\0');
                     Arrays.fill(enteredConfirmation, '\0');
+                    Arrays.fill(enteredAdminPassword, '\0');
                 }
             }, () -> {
                 JOptionPane.showMessageDialog(this, "Akun berhasil dibuat. Silakan masuk.");
@@ -84,7 +106,7 @@ public final class Register extends JFrame {
         confirmation.addActionListener(event -> submit.doClick());
         addRow(form, submit);
 
-        JButton toLogin = new JButton("Sudah punya akun? Masuk");
+        JButton toLogin = new JButton(admin ? "Sudah punya akun admin? Masuk" : "Sudah punya akun? Masuk");
         toLogin.addActionListener(event -> openLogin(""));
         addRow(form, toLogin);
         return form;
@@ -92,7 +114,11 @@ public final class Register extends JFrame {
 
     /** Menutup form pendaftaran dan membuka form login. */
     private void openLogin(String email) {
-        new Login(auth, email).setVisible(true);
+        if (admin) {
+            new LoginAdmin(auth, email).setVisible(true);
+        } else {
+            new LoginCustomer(auth, email).setVisible(true);
+        }
         dispose();
     }
 

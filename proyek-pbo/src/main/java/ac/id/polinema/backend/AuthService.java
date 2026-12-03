@@ -1,19 +1,19 @@
 package ac.id.polinema.backend;
 
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Locale;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
-import java.security.MessageDigest;
-import java.sql.ResultSet;
 
-/** Pendaftaran akun pelanggan. */
+/** Pendaftaran akun pelanggan serta login customer dan admin. */
 public final class AuthService {
     private static final int MAX_NAME_LENGTH = 100;
     private static final int MAX_EMAIL_LENGTH = 150;
@@ -23,15 +23,33 @@ public final class AuthService {
     private static final int HASH_BITS = 256;
     private static final int PHONE_PARAMETER = 3;
     private static final int PASSWORD_PARAMETER = 4;
+    private static final int ROLE_PARAMETER = 5;
     private static final int ITERATIONS = 600_000;
     private static final String HASH_FORMAT = "pbkdf2-sha256-600000";
     private static final int HASH_PARTS = 3;
     private static final String LOGIN_FAILED = "Email atau kata sandi salah.";
+    private static final String ROLE_CUSTOMER = "CUSTOMER";
+    private static final String ROLE_ADMIN = "ADMIN";
     private final SecureRandom random = new SecureRandom();
 
     /** Menyimpan akun pelanggan setelah data pendaftaran divalidasi. */
     public void register(String name, String email, String phone, char[] password, char[] confirmation)
             throws SQLException {
+        save(name, email, phone, password, confirmation, ROLE_CUSTOMER);
+    }
+
+    /**
+     * Menyimpan akun admin setelah kredensial admin yang sudah aktif diverifikasi.
+     */
+    public void registerAdmin(String name, String email, String phone, char[] password,
+            char[] confirmation, String activeAdminEmail, char[] activeAdminPassword) throws SQLException {
+        login(activeAdminEmail, activeAdminPassword, ROLE_ADMIN,
+                "Kredensial admin aktif salah atau bukan akun admin.");
+        save(name, email, phone, password, confirmation, ROLE_ADMIN);
+    }
+
+    private void save(String name, String email, String phone, char[] password, char[] confirmation,
+            String role) throws SQLException {
         String normalizedName = name.trim();
         String normalizedPhone = phone.trim();
         String normalizedEmail = normalizeEmail(email);
@@ -52,7 +70,7 @@ public final class AuthService {
         random.nextBytes(salt);
         byte[] hash = hash(password, salt);
         String sql = "INSERT INTO public.\"user\" (nama, email, no_hp, password, role) "
-                + "VALUES (?, ?, ?, ?, 'CUSTOMER')";
+                + "VALUES (?, ?, ?, ?, CAST(? AS role_user))";
         try (Connection connection = DBHelper.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, normalizedName);
@@ -61,6 +79,7 @@ public final class AuthService {
             Base64.Encoder encoder = Base64.getEncoder();
             statement.setString(PASSWORD_PARAMETER, HASH_FORMAT + "$" + encoder.encodeToString(salt)
                     + "$" + encoder.encodeToString(hash));
+            statement.setString(ROLE_PARAMETER, role);
             statement.executeUpdate();
         } catch (SQLException exception) {
             if ("23505".equals(exception.getSQLState())) {
@@ -72,11 +91,30 @@ public final class AuthService {
         }
     }
 
-    /**
-     * Memeriksa email dan kata sandi, lalu mengembalikan data akun yang berhasil
-     * masuk.
-     */
+    /** Login untuk pelanggan; akun dengan role selain CUSTOMER ditolak. */
+    public User loginCustomer(String email, char[] password) throws SQLException {
+        return login(email, password, ROLE_CUSTOMER,
+                "Akun ini bukan akun customer. Gunakan halaman Login Admin.");
+    }
+
+    /** Login untuk admin; akun dengan role selain ADMIN ditolak. */
+    public User loginAdmin(String email, char[] password) throws SQLException {
+        return login(email, password, ROLE_ADMIN,
+                "Akun ini bukan akun admin. Gunakan halaman Login Customer.");
+    }
+
+    /** Login umum untuk antarmuka yang mengarahkan akun berdasarkan rolenya. */
     public User login(String email, char[] password) throws SQLException {
+        return login(email, password, null, null);
+    }
+
+    /**
+     * Memeriksa email, kata sandi, dan role, lalu mengembalikan data akun yang
+     * berhasil masuk. Role baru dicek setelah kata sandi benar, sehingga pesan
+     * salah role tidak membocorkan email milik orang lain.
+     */
+    private User login(String email, char[] password, String requiredRole, String wrongRoleMessage)
+            throws SQLException {
         String normalizedEmail = normalizeEmail(email);
         if (password.length == 0) {
             throw new IllegalArgumentException("Kata sandi harus diisi.");
@@ -87,7 +125,7 @@ public final class AuthService {
         if (password.length > MAX_PASSWORD_LENGTH) {
             throw new IllegalArgumentException(LOGIN_FAILED);
         }
-        String sql = "SELECT nama, email, no_hp, password, role::text AS role "
+        String sql = "SELECT id_user, nama, email, no_hp, password, role::text AS role "
                 + "FROM public.\"user\" WHERE email = ?";
         try (Connection connection = DBHelper.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -101,7 +139,11 @@ public final class AuthService {
                 if (!matches(password, result.getString("password"))) {
                     throw new IllegalArgumentException(LOGIN_FAILED);
                 }
+                if (requiredRole != null && !requiredRole.equalsIgnoreCase(result.getString("role"))) {
+                    throw new IllegalArgumentException(wrongRoleMessage);
+                }
                 User user = new User();
+                user.setIdUser(result.getInt("id_user"));
                 user.setNama(result.getString("nama"));
                 user.setEmail(result.getString("email"));
                 user.setNoHp(result.getString("no_hp"));

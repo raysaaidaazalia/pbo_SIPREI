@@ -1,0 +1,4 @@
+# Created at 2026-12-03T21:04:38.656
+Boot Manifest-JAR contains absolute paths in classpath 'D:\Proyek PBO\pbo_SIPREI\proyek-pbo\target\test-classes'
+Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
+

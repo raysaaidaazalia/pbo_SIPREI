@@ -46,7 +46,7 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.1.0</version>
         <configuration>
-          <mainClass>ac.id.polinema.frontend.Register</mainClass>
+          <mainClass>ac.id.polinema.frontend.LoginCustomer</mainClass>
         </configuration>
       </plugin>
       <plugin>

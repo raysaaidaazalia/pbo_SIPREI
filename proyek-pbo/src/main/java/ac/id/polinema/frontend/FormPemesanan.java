@@ -82,6 +82,11 @@ public final class FormPemesanan extends JFrame {
 
     }
 
+    /** Membuat (belum menampilkan) form pemesanan; dipakai dashboard customer. Panggil di thread Swing. */
+    public static FormPemesanan buat(long idLogin, String namaLogin) {
+        return new FormPemesanan(idLogin, namaLogin, 0);
+    }
+
     /** Membuka form pemesanan untuk user yang login; produk dipilih sendiri di form. */
     public static void buka(long idLogin, String namaLogin) {
         buka(idLogin, namaLogin, 0);
