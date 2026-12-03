@@ -39,6 +39,9 @@ abstract class LoginForm extends JFrame {
     private static final float TITLE_SIZE = 22f;
     private static final float ROLE_SIZE = 14f;
     private static final String DIALOG_TITLE = "Login Gagal";
+    private static final int MIN_PASSWORD_LENGTH = 8;
+    private static final int MAX_PASSWORD_LENGTH = 128;
+    private static final int MAX_EMAIL_LENGTH = 150;
     private static final Logger LOGGER = Logger.getLogger(LoginForm.class.getName());
     private final transient AuthService auth;
     private final String roleLabel;
@@ -111,6 +114,18 @@ abstract class LoginForm extends JFrame {
         if (enteredEmail.isEmpty() || enteredPassword.length == 0) {
             Arrays.fill(enteredPassword, '\0');
             showError("Email dan Kata Sandi harus diisi!");
+            return;
+        }
+        if (enteredEmail.length() > MAX_EMAIL_LENGTH
+                || !enteredEmail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+            Arrays.fill(enteredPassword, '\0');
+            showError("Masukkan alamat email yang valid.");
+            return;
+        }
+        if (enteredPassword.length < MIN_PASSWORD_LENGTH
+                || enteredPassword.length > MAX_PASSWORD_LENGTH) {
+            Arrays.fill(enteredPassword, '\0');
+            showError("Kata sandi harus terdiri dari 8 sampai 128 karakter.");
             return;
         }
         submit.setEnabled(false);

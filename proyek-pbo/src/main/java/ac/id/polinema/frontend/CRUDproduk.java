@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
@@ -22,9 +23,13 @@ import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 
 /** Form CRUD produk sederhana dengan Java Swing dan JDBC. */
-public class EditProduk extends JFrame {
+public class CRUDproduk extends JFrame {
     private static final String[] KATEGORI_ENUM = {"SPREI", "BED_COVER", "SARUNG_BANTAL_GULING"};
     private static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover", "Sarung Bantal & Guling"};
     private static final String[] KAIN_ENUM = {"", "TENCEL", "KATUN_JEPANG", "KATUN_LOKAL", "MICROTENCEL", "MICROTEX"};
@@ -46,12 +51,18 @@ public class EditProduk extends JFrame {
     private final DefaultTableModel model;
     private final JTable tblProduk;
 
-    public EditProduk() {
+    public CRUDproduk() {
         setTitle("Edit Produk");
         setSize(760, 690);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLayout(null);
+
+        filterInput(txtPanjang, CRUDproduk::isDecimal);
+        filterInput(txtLebar, CRUDproduk::isDecimal);
+        filterInput(txtTinggi, CRUDproduk::isDecimal);
+        filterInput(txtHarga, CRUDproduk::isDecimal);
+        filterInput(txtStok, value -> value.matches("[0-9]*"));
 
         addLabel("ID Produk", 20, 20, 110); addField(txtId, 130, 20, 80); txtId.setEnabled(false);
         addLabel("Kategori *", 20, 55, 110); addField(cmbKategori, 130, 55, 220);
@@ -102,6 +113,34 @@ public class EditProduk extends JFrame {
 
     private void addField(java.awt.Component component, int x, int y, int width) {
         component.setBounds(x, y, width, 25); add(component);
+    }
+
+    private static void filterInput(JTextField field, Predicate<String> isValid) {
+        AbstractDocument document = (AbstractDocument) field.getDocument();
+        document.setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void insertString(FilterBypass bypass, int offset, String text, AttributeSet attributes)
+                    throws BadLocationException {
+                if (text != null) {
+                    replace(bypass, offset, 0, text, attributes);
+                }
+            }
+
+            @Override
+            public void replace(FilterBypass bypass, int offset, int length, String text,
+                    AttributeSet attributes) throws BadLocationException {
+                String current = bypass.getDocument().getText(0, bypass.getDocument().getLength());
+                String replacement = text == null ? "" : text;
+                if (isValid.test(current.substring(0, offset) + replacement
+                        + current.substring(offset + length))) {
+                    bypass.replace(offset, length, text, attributes);
+                }
+            }
+        });
+    }
+
+    private static boolean isDecimal(String value) {
+        return value.matches("[0-9]*([.,][0-9]*)?");
     }
 
     private void aturTinggiKaret() {
@@ -244,6 +283,6 @@ public class EditProduk extends JFrame {
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new EditProduk().setVisible(true));
+        SwingUtilities.invokeLater(() -> new CRUDproduk().setVisible(true));
     }
 }

@@ -19,7 +19,7 @@ public final class DashboardAdmin extends DashboardFrame {
     }
 
     private void bukaEditProduk() {
-        editProduk = bukaAtauFokus(editProduk, EditProduk::new);
+        editProduk = bukaAtauFokus(editProduk, CRUDproduk::new);
     }
 
     @Override

@@ -8,7 +8,6 @@ ac\id\polinema\frontend\DashboardAdmin.class
 ac\id\polinema\backend\Pesanan.class
 ac\id\polinema\frontend\DashboardCustomer.class
 ac\id\polinema\frontend\Register$RegistrationRequest.class
-ac\id\polinema\frontend\EditProduk.class
 ac\id\polinema\frontend\FormPemesanan$Bantu.class
 ac\id\polinema\frontend\Login$1.class
 ac\id\polinema\frontend\FormPemesanan$IsianPengiriman.class
@@ -19,10 +18,8 @@ ac\id\polinema\frontend\LoginForm.class
 ac\id\polinema\frontend\DashboardFrame.class
 ac\id\polinema\backend\Pesanan$Item.class
 ac\id\polinema\backend\DBHelper.class
-ac\id\polinema\frontend\EditProduk$2.class
 ac\id\polinema\backend\User.class
 ac\id\polinema\frontend\LoginAdmin.class
-ac\id\polinema\frontend\EditProduk$1.class
 ac\id\polinema\frontend\FormPemesanan$IsianProduk$Keranjang$1.class
 ac\id\polinema\backend\Pesanan$TipeUkuran.class
 ac\id\polinema\backend\Produk.class

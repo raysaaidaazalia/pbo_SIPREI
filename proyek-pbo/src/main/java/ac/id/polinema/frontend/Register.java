@@ -8,6 +8,7 @@ import java.awt.Insets;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.BorderFactory;
@@ -20,6 +21,10 @@ import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.text.AbstractDocument;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DocumentFilter;
 
 /** Antarmuka Swing untuk pendaftaran akun. */
 public final class Register extends JFrame {
@@ -64,6 +69,8 @@ public final class Register extends JFrame {
         JPasswordField activeAdminPassword = new JPasswordField(INPUT_COLUMNS);
         JPasswordField password = new JPasswordField(INPUT_COLUMNS);
         JPasswordField confirmation = new JPasswordField(INPUT_COLUMNS);
+        filterInput(name, Register::isLettersAndSpaces);
+        filterInput(phone, value -> value.matches("[0-9]*"));
         addRow(form, title(admin ? "Buat Akun Admin" : "Buat Akun"));
         if (admin) {
             addField(form, "Email Admin Aktif", activeAdminEmail);
@@ -163,6 +170,41 @@ public final class Register extends JFrame {
 
     private void showError(String message) {
         JOptionPane.showMessageDialog(this, message, "Griya Sprei", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static void filterInput(JTextField field, Predicate<String> isValid) {
+        AbstractDocument document = (AbstractDocument) field.getDocument();
+        document.setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void insertString(FilterBypass bypass, int offset, String text, AttributeSet attributes)
+                    throws BadLocationException {
+                if (text != null) {
+                    replace(bypass, offset, 0, text, attributes);
+                }
+            }
+
+            @Override
+            public void replace(FilterBypass bypass, int offset, int length, String text,
+                    AttributeSet attributes) throws BadLocationException {
+                String current = bypass.getDocument().getText(0, bypass.getDocument().getLength());
+                String replacement = text == null ? "" : text;
+                if (isValid.test(current.substring(0, offset) + replacement
+                        + current.substring(offset + length))) {
+                    bypass.replace(offset, length, text, attributes);
+                }
+            }
+        });
+    }
+
+    private static boolean isLettersAndSpaces(String value) {
+        for (int index = 0; index < value.length();) {
+            int codePoint = value.codePointAt(index);
+            if (!Character.isLetter(codePoint) && codePoint != ' ') {
+                return false;
+            }
+            index += Character.charCount(codePoint);
+        }
+        return true;
     }
 
     private static JPanel createForm() {
