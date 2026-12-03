@@ -123,7 +123,10 @@ public final class Login extends JFrame {
         JOptionPane.showMessageDialog(this,
                 "Selamat datang, " + user.getNama() + " (" + user.getRole() + ")",
                 "Login Berhasil", JOptionPane.INFORMATION_MESSAGE);
-        // TODO: buka form utama sesuai role, lalu dispose();
+        if ("CUSTOMER".equalsIgnoreCase(user.getRole())) {
+            FormPemesanan.buka(user.getIdUser(), user.getNama());
+            dispose();
+        }
     }
 
     private void showFailure(Throwable cause) {

@@ -5,10 +5,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
- * Data satu pesanan (pemesan, alamat, pengiriman, dan satu item produk) beserta penyimpanannya.
+ * Data satu pesanan (pemesan, alamat, pengiriman, dan item-item produk) beserta penyimpanannya.
  * Harga belum diisi saat pesanan dibuat; tagihan ditetapkan admin saat verifikasi.
  * Contoh: {@code new Pesanan.Crud().simpan(pesanan)}.
  */
@@ -17,7 +18,7 @@ public final class Pesanan {
     private String alamat;
     private String catatanAlamat;
     private Metode metode;
-    private Item item;
+    private final List<Item> items = new ArrayList<>();
 
     public long getIdUser() {
         return idUser;
@@ -51,12 +52,30 @@ public final class Pesanan {
         this.metode = metode;
     }
 
+    /** Mengembalikan item pertama untuk kompatibilitas dengan pemesanan satu produk. */
     public Item getItem() {
-        return item;
+        return items.isEmpty() ? null : items.get(0);
     }
 
+    /** Mengganti daftar item dengan satu item, atau mengosongkannya jika null. */
     public void setItem(Item item) {
-        this.item = item;
+        items.clear();
+        if (item != null) {
+            items.add(item);
+        }
+    }
+
+    /** Mengembalikan item pesanan sebagai daftar yang tidak dapat diubah. */
+    public List<Item> getItems() {
+        return Collections.unmodifiableList(items);
+    }
+
+    /** Menambahkan satu item produk ke pesanan. */
+    public void addItem(Item item) {
+        if (item == null) {
+            throw new IllegalArgumentException("Item pesanan tidak boleh kosong.");
+        }
+        items.add(item);
     }
 
     /** Metode pengiriman, sama dengan tipe enum metode_pengiriman_enum di database. */
@@ -191,11 +210,16 @@ public final class Pesanan {
          * Status awal pesanan MENUNGGU_VERIFIKASI (nilai default kolom). Hasilnya nomor invoice.
          */
         public String simpan(Pesanan pesanan) throws SQLException {
+            if (pesanan.getItems().isEmpty()) {
+                throw new IllegalArgumentException("Pesanan harus memiliki minimal satu item.");
+            }
             try (Connection connection = DBHelper.getConnection()) {
                 connection.setAutoCommit(false);
                 try {
                     int idPesanan = simpanPesanan(connection, pesanan);
-                    simpanItem(connection, idPesanan, pesanan.getItem());
+                    for (Item item : pesanan.getItems()) {
+                        simpanItem(connection, idPesanan, item);
+                    }
                     String invoice = buatInvoice(connection, idPesanan);
                     connection.commit();
                     return invoice;
