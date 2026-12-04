@@ -60,6 +60,7 @@ abstract class DashboardFrame extends JFrame {
 
     /** Menerapkan tema dan ukuran jendela; dipanggil di akhir konstruktor subclass. */
     final void selesai() {
+        setUndecorated(true);
         RoseTheme.apply(getContentPane());
         pack();
         setMinimumSize(new Dimension(MIN_WIDTH, getHeight()));

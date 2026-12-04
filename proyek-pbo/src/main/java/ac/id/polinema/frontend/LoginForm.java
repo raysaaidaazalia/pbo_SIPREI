@@ -4,6 +4,7 @@ import ac.id.polinema.backend.AuthService;
 import ac.id.polinema.backend.User;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Color;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -23,6 +24,8 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
 /**
  * Kerangka bersama jendela login. Tampilan dan proses masuknya sama, sedangkan
@@ -69,6 +72,7 @@ abstract class LoginForm extends JFrame {
 
     /** Menyusun isi jendela; dipanggil sekali di akhir konstruktor subclass. */
     final void bangun(String initialEmail) {
+        setUndecorated(true);
         setContentPane(loginPage(initialEmail));
         RoseTheme.apply(getContentPane());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -88,6 +92,12 @@ abstract class LoginForm extends JFrame {
         JPanel form = createForm();
         JTextField email = new JTextField(initialEmail, INPUT_COLUMNS);
         JPasswordField password = new JPasswordField(INPUT_COLUMNS);
+        JLabel emailError = errorLabel();
+        JLabel passwordError = errorLabel();
+        email.getDocument().addDocumentListener(documentListener(
+                () -> emailError.setText(validateEmail(email.getText()))));
+        password.getDocument().addDocumentListener(documentListener(
+                () -> passwordError.setText(validatePassword(password.getPassword()))));
         JLabel title = new JLabel("Griya Sprei");
         title.setFont(title.getFont().deriveFont(Font.BOLD, TITLE_SIZE));
         JLabel role = new JLabel(roleLabel);
@@ -95,12 +105,12 @@ abstract class LoginForm extends JFrame {
         addRow(form, title);
         addRow(form, role);
         addRow(form, new JLabel(tagline));
-        addField(form, "Email *", email);
-        addField(form, "Kata Sandi *", passwordPanel(password));
+        addField(form, "Email *", email, emailError);
+        addField(form, "Kata Sandi *", passwordPanel(password), passwordError);
         addRow(form, new JCheckBox("Ingat saya"));
 
         JButton submit = new JButton("Masuk ke Akun");
-        submit.addActionListener(event -> attemptLogin(submit, email, password));
+        submit.addActionListener(event -> attemptLogin(submit, email, password, emailError, passwordError));
         getRootPane().setDefaultButton(submit);
         addRow(form, submit);
 
@@ -108,24 +118,16 @@ abstract class LoginForm extends JFrame {
         return form;
     }
 
-    private void attemptLogin(JButton submit, JTextField email, JPasswordField password) {
+    private void attemptLogin(JButton submit, JTextField email, JPasswordField password,
+            JLabel emailError, JLabel passwordError) {
         String enteredEmail = email.getText().trim();
         char[] enteredPassword = password.getPassword();
-        if (enteredEmail.isEmpty() || enteredPassword.length == 0) {
+        String invalidEmail = validateEmail(enteredEmail);
+        String invalidPassword = validatePassword(enteredPassword);
+        emailError.setText(invalidEmail.isEmpty() ? " " : invalidEmail);
+        passwordError.setText(invalidPassword.isEmpty() ? " " : invalidPassword);
+        if (!invalidEmail.isEmpty() || !invalidPassword.isEmpty()) {
             Arrays.fill(enteredPassword, '\0');
-            showError("Email dan Kata Sandi harus diisi!");
-            return;
-        }
-        if (enteredEmail.length() > MAX_EMAIL_LENGTH
-                || !enteredEmail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
-            Arrays.fill(enteredPassword, '\0');
-            showError("Masukkan alamat email yang valid.");
-            return;
-        }
-        if (enteredPassword.length < MIN_PASSWORD_LENGTH
-                || enteredPassword.length > MAX_PASSWORD_LENGTH) {
-            Arrays.fill(enteredPassword, '\0');
-            showError("Kata sandi harus terdiri dari 8 sampai 128 karakter.");
             return;
         }
         submit.setEnabled(false);
@@ -171,6 +173,51 @@ abstract class LoginForm extends JFrame {
         JOptionPane.showMessageDialog(this, message, DIALOG_TITLE, JOptionPane.ERROR_MESSAGE);
     }
 
+    private static JLabel errorLabel() {
+        JLabel label = new JLabel(" ");
+        label.setForeground(new Color(190, 35, 45));
+        label.setFont(label.getFont().deriveFont(11f));
+        return label;
+    }
+
+    private static String validateEmail(String value) {
+        String email = value.trim();
+        if (email.isEmpty()) {
+            return "Email wajib diisi.";
+        }
+        return email.length() <= MAX_EMAIL_LENGTH && email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+                ? "" : "Masukkan email valid (maksimal 150 karakter).";
+    }
+
+    private static String validatePassword(char[] value) {
+        if (value.length == 0) {
+            return "Kata sandi wajib diisi.";
+        }
+        if (value.length < MIN_PASSWORD_LENGTH) {
+            return "Kata sandi minimal 8 karakter.";
+        }
+        return value.length <= MAX_PASSWORD_LENGTH ? "" : "Kata sandi maksimal 128 karakter.";
+    }
+
+    private static DocumentListener documentListener(Runnable update) {
+        return new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                update.run();
+            }
+        };
+    }
+
     private static JPanel passwordPanel(JPasswordField password) {
         JButton toggle = new JButton("Lihat");
         char hiddenEcho = password.getEchoChar();
@@ -192,9 +239,10 @@ abstract class LoginForm extends JFrame {
         return form;
     }
 
-    private static void addField(JPanel form, String label, Component input) {
+    private static void addField(JPanel form, String label, Component input, JLabel error) {
         addRow(form, new JLabel(label));
         addRow(form, input);
+        addRow(form, error);
     }
 
     private static void addRow(JPanel form, Component component) {

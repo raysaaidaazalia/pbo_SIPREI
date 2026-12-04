@@ -22,7 +22,14 @@ public final class DashboardCustomer extends DashboardFrame {
 
     private void bukaFormPemesanan() {
         formPemesanan = bukaAtauFokus(formPemesanan,
-                () -> FormPemesanan.buat(user.getIdUser(), user.getNama()));
+                () -> FormPemesanan.buat(user.getIdUser(), user.getNama(), this::kembaliDariPemesanan));
+    }
+
+    private void kembaliDariPemesanan() {
+        formPemesanan = null;
+        setState(JFrame.NORMAL);
+        toFront();
+        requestFocus();
     }
 
     @Override

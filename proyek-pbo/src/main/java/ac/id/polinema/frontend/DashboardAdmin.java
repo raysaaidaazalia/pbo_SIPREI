@@ -19,7 +19,14 @@ public final class DashboardAdmin extends DashboardFrame {
     }
 
     private void bukaEditProduk() {
-        editProduk = bukaAtauFokus(editProduk, CRUDproduk::new);
+        editProduk = bukaAtauFokus(editProduk, () -> new CRUDproduk(this::kembaliDariProduk));
+    }
+
+    private void kembaliDariProduk() {
+        editProduk = null;
+        setState(JFrame.NORMAL);
+        toFront();
+        requestFocus();
     }
 
     @Override

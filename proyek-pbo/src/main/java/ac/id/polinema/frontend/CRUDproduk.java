@@ -1,6 +1,7 @@
 package ac.id.polinema.frontend;
 
 import ac.id.polinema.backend.Produk;
+import java.awt.Color;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
@@ -9,6 +10,7 @@ import java.sql.SQLException;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Predicate;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -20,7 +22,8 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.SwingUtilities;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AbstractDocument;
@@ -50,9 +53,19 @@ public class CRUDproduk extends JFrame {
     private final JTextField txtCari = new JTextField();
     private final DefaultTableModel model;
     private final JTable tblProduk;
+    private final Runnable kembaliKeDashboard;
+    private final JLabel namaError = errorLabel();
+    private final JLabel kainError = errorLabel();
+    private final JLabel panjangError = errorLabel();
+    private final JLabel lebarError = errorLabel();
+    private final JLabel tinggiError = errorLabel();
+    private final JLabel hargaError = errorLabel();
+    private final JLabel stokError = errorLabel();
 
-    public CRUDproduk() {
+    CRUDproduk(Runnable kembaliKeDashboard) {
         setTitle("Edit Produk");
+        this.kembaliKeDashboard = Objects.requireNonNull(kembaliKeDashboard);
+        setUndecorated(true);
         setSize(760, 690);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -63,17 +76,33 @@ public class CRUDproduk extends JFrame {
         filterInput(txtTinggi, CRUDproduk::isDecimal);
         filterInput(txtHarga, CRUDproduk::isDecimal);
         filterInput(txtStok, value -> value.matches("[0-9]*"));
+        txtNama.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiNama));
+        txtPanjang.getDocument().addDocumentListener(documentListener(
+                () -> perbaruiValidasiAngka(txtPanjang, panjangError, "Panjang wajib diisi.")));
+        txtLebar.getDocument().addDocumentListener(documentListener(
+                () -> perbaruiValidasiAngka(txtLebar, lebarError, "Lebar wajib diisi.")));
+        txtTinggi.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiTinggi));
+        txtHarga.getDocument().addDocumentListener(documentListener(
+                () -> perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.")));
+        txtStok.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiStok));
 
         addLabel("ID Produk", 20, 20, 110); addField(txtId, 130, 20, 80); txtId.setEnabled(false);
         addLabel("Kategori *", 20, 55, 110); addField(cmbKategori, 130, 55, 220);
         addLabel("Nama Produk *", 20, 90, 110); addField(txtNama, 130, 90, 410);
+        addValidation(namaError, 130, 115, 410);
         addLabel("Jenis Kain *", 20, 125, 110); addField(cmbKain, 130, 125, 160);
+        addValidation(kainError, 130, 150, 160);
         addLabel("Motif", 300, 125, 60); addField(txtMotif, 360, 125, 180);
         addLabel("Panjang (cm) *", 20, 160, 110); addField(txtPanjang, 130, 160, 90);
+        addValidation(panjangError, 130, 185, 90);
         addLabel("Lebar (cm) *", 228, 160, 80); addField(txtLebar, 312, 160, 73);
+        addValidation(lebarError, 312, 185, 73);
         addLabel("Tinggi karet", 395, 160, 80); addField(txtTinggi, 470, 160, 70);
+        addValidation(tinggiError, 470, 185, 250);
         addLabel("Harga Dasar *", 20, 195, 110); addField(txtHarga, 130, 195, 160);
+        addValidation(hargaError, 130, 220, 160);
         addLabel("Stok *", 300, 195, 60); addField(txtStok, 360, 195, 80);
+        addValidation(stokError, 360, 220, 180);
         addLabel("Foto Produk", 20, 230, 110); addField(txtFoto, 130, 230, 290); txtFoto.setEditable(false);
         JButton btnPilihFoto = new JButton("Pilih Foto"); btnPilihFoto.setBounds(430, 230, 110, 25); add(btnPilihFoto);
         addLabel("Deskripsi", 20, 265, 110);
@@ -81,6 +110,7 @@ public class CRUDproduk extends JFrame {
         JScrollPane scrollDeskripsi = new JScrollPane(txtDeskripsi); scrollDeskripsi.setBounds(130, 265, 410, 55); add(scrollDeskripsi);
 
         JButton btnSimpan = new JButton("Simpan Perubahan"); btnSimpan.setBounds(20, 335, 155, 30); add(btnSimpan);
+        JButton btnBatal = new JButton("Batal / Kembali"); btnBatal.setBounds(545, 335, 175, 30); add(btnBatal);
         JButton btnBaru = new JButton("Tambah Baru"); btnBaru.setBounds(20, 380, 120, 30); add(btnBaru);
         JButton btnHapus = new JButton("Hapus"); btnHapus.setBounds(150, 380, 90, 30); add(btnHapus);
         txtCari.setBounds(450, 380, 180, 30); add(txtCari);
@@ -95,6 +125,10 @@ public class CRUDproduk extends JFrame {
 
         btnPilihFoto.addActionListener(e -> pilihFoto());
         btnSimpan.addActionListener(e -> simpan());
+        btnBatal.addActionListener(e -> {
+            dispose();
+            kembaliKeDashboard.run();
+        });
         btnBaru.addActionListener(e -> kosongkanForm());
         btnHapus.addActionListener(e -> hapus());
         btnCari.addActionListener(e -> cari());
@@ -102,7 +136,7 @@ public class CRUDproduk extends JFrame {
             @Override public void mouseClicked(MouseEvent e) { pilihBaris(); }
         });
         cmbKategori.addActionListener(e -> aturTinggiKaret());
-        aturTinggiKaret();
+        cmbKain.addActionListener(e -> perbaruiValidasiKain());
         tampilkanData();
         RoseTheme.apply(getContentPane());
     }
@@ -113,6 +147,92 @@ public class CRUDproduk extends JFrame {
 
     private void addField(java.awt.Component component, int x, int y, int width) {
         component.setBounds(x, y, width, 25); add(component);
+    }
+
+    private void addValidation(JLabel label, int x, int y, int width) {
+        label.setFont(label.getFont().deriveFont(8f));
+        label.setBounds(x, y, width, 10);
+        add(label);
+    }
+
+    private static JLabel errorLabel() {
+        JLabel label = new JLabel(" ");
+        label.setForeground(new Color(190, 35, 45));
+        return label;
+    }
+
+    private static DocumentListener documentListener(Runnable update) {
+        return new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                update.run();
+            }
+        };
+    }
+
+    private void perbaruiValidasiNama() {
+        namaError.setText(txtNama.getText().trim().isEmpty() ? "Nama produk wajib diisi." : " ");
+    }
+
+    private void perbaruiValidasiKain() {
+        kainError.setText(cmbKain.getSelectedIndex() == 0 ? "Pilih jenis kain." : " ");
+    }
+
+    private void perbaruiValidasiForm() {
+        perbaruiValidasiAngka(txtPanjang, panjangError, "Panjang wajib diisi.");
+        perbaruiValidasiAngka(txtLebar, lebarError, "Lebar wajib diisi.");
+        perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.");
+        perbaruiValidasiStok();
+        perbaruiValidasiTinggi();
+    }
+
+    private void perbaruiValidasiTinggi() {
+        if (cmbKategori.getSelectedIndex() == 0) {
+            perbaruiValidasiAngka(txtTinggi, tinggiError, "Tinggi karet wajib diisi.");
+        } else {
+            tinggiError.setText(" ");
+        }
+    }
+
+    private void perbaruiValidasiAngka(JTextField field, JLabel error, String message) {
+        String value = field.getText().trim();
+        error.setText(value.isEmpty() || !isValidDecimal(value) ? message : " ");
+    }
+
+    private void perbaruiValidasiStok() {
+        String value = txtStok.getText().trim();
+        boolean valid = value.matches("[0-9]+");
+        if (valid) {
+            try {
+                Integer.parseInt(value);
+            } catch (NumberFormatException exception) {
+                valid = false;
+            }
+        }
+        stokError.setText(valid ? " " : "Stok wajib angka bulat.");
+    }
+
+    private boolean validasiForm() {
+        perbaruiValidasiNama();
+        perbaruiValidasiKain();
+        perbaruiValidasiForm();
+        boolean ukuranValid = isValidDecimal(txtPanjang.getText().trim())
+                && isValidDecimal(txtLebar.getText().trim());
+        boolean tinggiValid = cmbKategori.getSelectedIndex() != 0
+                || isValidDecimal(txtTinggi.getText().trim());
+        return !txtNama.getText().trim().isEmpty() && cmbKain.getSelectedIndex() != 0
+                && ukuranValid && tinggiValid && isValidDecimal(txtHarga.getText().trim())
+                && stokError.getText().trim().isEmpty();
     }
 
     private static void filterInput(JTextField field, Predicate<String> isValid) {
@@ -143,10 +263,22 @@ public class CRUDproduk extends JFrame {
         return value.matches("[0-9]*([.,][0-9]*)?");
     }
 
+    private static boolean isValidDecimal(String value) {
+        if (!value.matches("[0-9]+([.,][0-9]*)?|[.,][0-9]+")) {
+            return false;
+        }
+        try {
+            return new BigDecimal(value.replace(',', '.')).signum() >= 0;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+    }
+
     private void aturTinggiKaret() {
         boolean sprei = cmbKategori.getSelectedIndex() == 0;
         txtTinggi.setEnabled(sprei);
         if (!sprei) txtTinggi.setText("");
+        perbaruiValidasiTinggi();
     }
 
     private String nilaiKategori() { return KATEGORI_ENUM[cmbKategori.getSelectedIndex()]; }
@@ -187,6 +319,9 @@ public class CRUDproduk extends JFrame {
     }
 
     private void simpan() {
+        if (!validasiForm()) {
+            return;
+        }
         try {
             Produk produk = ambilDariForm();
             boolean berhasil = produk.save();
@@ -282,7 +417,4 @@ public class CRUDproduk extends JFrame {
             "Kesalahan Database", JOptionPane.ERROR_MESSAGE);
     }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new CRUDproduk().setVisible(true));
-    }
 }
