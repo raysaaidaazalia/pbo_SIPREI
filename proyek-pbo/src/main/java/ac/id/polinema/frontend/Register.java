@@ -5,6 +5,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Color;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
@@ -19,8 +20,9 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.text.AbstractDocument;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
@@ -47,17 +49,13 @@ public final class Register extends JFrame {
         super(admin ? "Daftar Admin - Griya Sprei" : "Griya Sprei");
         this.auth = auth;
         this.admin = admin;
+        setUndecorated(true);
         setContentPane(registerPage());
         RoseTheme.apply(getContentPane());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         pack();
         setMinimumSize(getSize());
         setLocationRelativeTo(null);
-    }
-
-    /** Membuka form pendaftaran pada event dispatch thread Swing. */
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new Register(new AuthService()).setVisible(true));
     }
 
     private JPanel registerPage() {
@@ -69,21 +67,52 @@ public final class Register extends JFrame {
         JPasswordField activeAdminPassword = new JPasswordField(INPUT_COLUMNS);
         JPasswordField password = new JPasswordField(INPUT_COLUMNS);
         JPasswordField confirmation = new JPasswordField(INPUT_COLUMNS);
+        JLabel nameError = errorLabel();
+        JLabel emailError = errorLabel();
+        JLabel phoneError = errorLabel();
+        JLabel activeAdminEmailError = errorLabel();
+        JLabel activeAdminPasswordError = errorLabel();
+        JLabel passwordError = errorLabel();
+        JLabel confirmationError = errorLabel();
         filterInput(name, Register::isLettersAndSpaces);
         filterInput(phone, value -> value.matches("[0-9]*"));
+        validateText(name, nameError, Register::validateName);
+        validateText(email, emailError, Register::validateEmail);
+        validateText(phone, phoneError, Register::validatePhone);
+        validateText(activeAdminEmail, activeAdminEmailError, Register::validateEmail);
+        validatePassword(activeAdminPassword, activeAdminPasswordError, "Kata sandi admin aktif", true);
+        validatePassword(password, passwordError, "Kata sandi", true);
+        password.getDocument().addDocumentListener(documentListener(() ->
+                confirmationError.setText(validateConfirmation(confirmation.getPassword(), password.getPassword()))));
+        confirmation.getDocument().addDocumentListener(documentListener(() ->
+                confirmationError.setText(validateConfirmation(confirmation.getPassword(), password.getPassword()))));
         addRow(form, title(admin ? "Buat Akun Admin" : "Buat Akun"));
         if (admin) {
-            addField(form, "Email Admin Aktif", activeAdminEmail);
-            addField(form, "Kata Sandi Admin Aktif", activeAdminPassword);
+            addField(form, "Email Admin Aktif", activeAdminEmail, activeAdminEmailError);
+            addField(form, "Kata Sandi Admin Aktif", activeAdminPassword, activeAdminPasswordError);
         }
-        addField(form, "Nama Lengkap", name);
-        addField(form, "Email", email);
-        addField(form, "Nomor HP", phone);
-        addField(form, "Kata Sandi (minimal 8 karakter)", password);
-        addField(form, "Konfirmasi Kata Sandi", confirmation);
+        addField(form, "Nama Lengkap", name, nameError);
+        addField(form, "Email", email, emailError);
+        addField(form, "Nomor HP", phone, phoneError);
+        addField(form, "Kata Sandi (minimal 8 karakter)", password, passwordError);
+        addField(form, "Konfirmasi Kata Sandi", confirmation, confirmationError);
 
         JButton submit = new JButton("Daftar Akun");
         submit.addActionListener(event -> {
+            boolean valid = showValidation(nameError, validateName(name.getText()))
+                    & showValidation(emailError, validateEmail(email.getText()))
+                    & showValidation(phoneError, validatePhone(phone.getText()))
+                    & showValidation(passwordError, validatePassword(password.getPassword(), "Kata sandi"))
+                    & showValidation(confirmationError,
+                            validateConfirmation(confirmation.getPassword(), password.getPassword()));
+            if (admin) {
+                valid &= showValidation(activeAdminEmailError, validateEmail(activeAdminEmail.getText()));
+                valid &= showValidation(activeAdminPasswordError,
+                        validatePassword(activeAdminPassword.getPassword(), "Kata sandi admin aktif"));
+            }
+            if (!valid) {
+                return;
+            }
             String enteredName = name.getText();
             String enteredEmail = email.getText();
             String enteredPhone = phone.getText();
@@ -172,6 +201,105 @@ public final class Register extends JFrame {
         JOptionPane.showMessageDialog(this, message, "Griya Sprei", JOptionPane.ERROR_MESSAGE);
     }
 
+    private static JLabel errorLabel() {
+        JLabel label = new JLabel(" ");
+        label.setForeground(new Color(190, 35, 45));
+        label.setFont(label.getFont().deriveFont(11f));
+        return label;
+    }
+
+    private static void validateText(JTextField field, JLabel error, java.util.function.Function<String, String> validator) {
+        field.getDocument().addDocumentListener(documentListener(
+                () -> error.setText(validator.apply(field.getText()))));
+    }
+
+    private static void validatePassword(JPasswordField field, JLabel error, String label, boolean required) {
+        field.getDocument().addDocumentListener(documentListener(
+                () -> error.setText(validatePassword(field.getPassword(), label, required))));
+    }
+
+    private static String validatePassword(char[] value, String label) {
+        return validatePassword(value, label, true);
+    }
+
+    private static String validatePassword(char[] value, String label, boolean required) {
+        try {
+            if (value.length == 0) {
+                return required ? label + " wajib diisi." : "";
+            }
+            if (value.length < 8) {
+                return label + " minimal 8 karakter.";
+            }
+            if (value.length > 128) {
+                return label + " maksimal 128 karakter.";
+            }
+            return "";
+        } finally {
+            Arrays.fill(value, '\0');
+        }
+    }
+
+    private static String validateConfirmation(char[] confirmation, char[] password) {
+        try {
+            if (confirmation.length == 0) {
+                return "Konfirmasi kata sandi wajib diisi.";
+            }
+            return Arrays.equals(confirmation, password) ? "" : "Konfirmasi kata sandi belum cocok.";
+        } finally {
+            Arrays.fill(confirmation, '\0');
+            Arrays.fill(password, '\0');
+        }
+    }
+
+    private static String validateName(String value) {
+        String name = value.trim();
+        if (name.isEmpty()) {
+            return "Nama lengkap wajib diisi.";
+        }
+        return name.length() <= 100 ? "" : "Nama maksimal 100 karakter.";
+    }
+
+    private static String validateEmail(String value) {
+        String email = value.trim();
+        if (email.isEmpty()) {
+            return "Email wajib diisi.";
+        }
+        return email.length() <= 150 && email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+                ? "" : "Masukkan email yang valid (maksimal 150 karakter).";
+    }
+
+    private static String validatePhone(String value) {
+        String phone = value.trim();
+        if (phone.isEmpty()) {
+            return "Nomor HP wajib diisi.";
+        }
+        return phone.matches("[0-9]{8,16}") ? "" : "Nomor HP harus 8 sampai 16 angka.";
+    }
+
+    private static boolean showValidation(JLabel error, String message) {
+        error.setText(message.isEmpty() ? " " : message);
+        return message.isEmpty();
+    }
+
+    private static DocumentListener documentListener(Runnable update) {
+        return new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent event) {
+                update.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent event) {
+                update.run();
+            }
+        };
+    }
+
     private static void filterInput(JTextField field, Predicate<String> isValid) {
         AbstractDocument document = (AbstractDocument) field.getDocument();
         document.setDocumentFilter(new DocumentFilter() {
@@ -220,11 +348,20 @@ public final class Register extends JFrame {
         return label;
     }
 
-    private static void addField(JPanel form, String label, JTextField input) {
+    private static void addField(JPanel form, String label, JTextField input, JLabel error) {
         JLabel caption = new JLabel(label);
         caption.setLabelFor(input);
         addRow(form, caption);
         addRow(form, input);
+        addRow(form, error);
+    }
+
+    private static void addField(JPanel form, String label, JPasswordField input, JLabel error) {
+        JLabel caption = new JLabel(label);
+        caption.setLabelFor(input);
+        addRow(form, caption);
+        addRow(form, input);
+        addRow(form, error);
     }
 
     private static void addRow(JPanel form, java.awt.Component component) {
