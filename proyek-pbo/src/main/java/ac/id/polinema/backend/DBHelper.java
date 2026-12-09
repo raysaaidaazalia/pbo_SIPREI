@@ -10,7 +10,7 @@ import java.sql.Types;
 /** Membuka koneksi PostgreSQL untuk aplikasi. */
 final class DBHelper {
     private static final String URL =
-            "jdbc:postgresql://aws-1-ap-northeast-1.pooler.supabase.com:5432/db_pbo"
+            "jdbc:postgresql://aws-1-ap-northeast-1.pooler.supabase.com:5432/pbo_final"
                     + "?sslmode=require&connectTimeout=5&socketTimeout=10";
     private static final String USER = "postgres.jvoxcqadydisajdfzujf";
 
