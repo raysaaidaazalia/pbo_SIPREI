@@ -30,6 +30,7 @@ public final class AuthService {
     private static final String LOGIN_FAILED = "Email atau kata sandi salah.";
     private static final String ROLE_CUSTOMER = "CUSTOMER";
     private static final String ROLE_ADMIN = "ADMIN";
+    private static final long ADMIN_BOOTSTRAP_LOCK = 718293L;
     private final SecureRandom random = new SecureRandom();
 
     /** Menyimpan akun pelanggan setelah data pendaftaran divalidasi. */
@@ -48,8 +49,56 @@ public final class AuthService {
         save(name, email, phone, password, confirmation, ROLE_ADMIN);
     }
 
+    /**
+     * Membuat admin pertama saja. Kunci transaksi mencegah dua proses bootstrap
+     * membuat akun pertama secara bersamaan.
+     */
+    public void bootstrapAdmin(String name, String email, String phone, char[] password, char[] confirmation)
+            throws SQLException {
+        try (Connection connection = DBHelper.getConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement lock = connection.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+                lock.setLong(1, ADMIN_BOOTSTRAP_LOCK);
+                lock.executeQuery().close();
+            }
+            if (hasAdmin(connection)) {
+                throw new IllegalStateException("Akun admin sudah ada; bootstrap hanya boleh dijalankan sekali.");
+            }
+            save(connection, name, email, phone, password, confirmation, ROLE_ADMIN);
+            connection.commit();
+        } catch (SQLException exception) {
+            if ("23505".equals(exception.getSQLState())) {
+                throw new IllegalArgumentException("Email sudah terdaftar.", exception);
+            }
+            throw exception;
+        }
+    }
+
+    private static boolean hasAdmin(Connection connection) throws SQLException {
+        String sql = "SELECT EXISTS (SELECT 1 FROM public.\"user\" WHERE role = CAST(? AS role_user))";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, ROLE_ADMIN);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
+    }
+
     private void save(String name, String email, String phone, char[] password, char[] confirmation,
             String role) throws SQLException {
+        try (Connection connection = DBHelper.getConnection()) {
+            save(connection, name, email, phone, password, confirmation, role);
+        } catch (SQLException exception) {
+            if ("23505".equals(exception.getSQLState())) {
+                throw new IllegalArgumentException("Email sudah terdaftar.", exception);
+            }
+            throw exception;
+        }
+    }
+
+    private void save(Connection connection, String name, String email, String phone, char[] password,
+            char[] confirmation, String role) throws SQLException {
         String normalizedName = name.trim();
         String normalizedPhone = phone.trim();
         String normalizedEmail = normalizeEmail(email);
@@ -71,8 +120,7 @@ public final class AuthService {
         byte[] hash = hash(password, salt);
         String sql = "INSERT INTO public.\"user\" (nama, email, no_hp, password, role) "
                 + "VALUES (?, ?, ?, ?, CAST(? AS role_user))";
-        try (Connection connection = DBHelper.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, normalizedName);
             statement.setString(2, normalizedEmail);
             statement.setString(PHONE_PARAMETER, normalizedPhone);
@@ -81,11 +129,6 @@ public final class AuthService {
                     + "$" + encoder.encodeToString(hash));
             statement.setString(ROLE_PARAMETER, role);
             statement.executeUpdate();
-        } catch (SQLException exception) {
-            if ("23505".equals(exception.getSQLState())) {
-                throw new IllegalArgumentException("Email sudah terdaftar.");
-            }
-            throw exception;
         } finally {
             Arrays.fill(hash, (byte) 0);
         }
