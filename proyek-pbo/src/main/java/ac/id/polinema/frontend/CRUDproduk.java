@@ -33,8 +33,8 @@ import javax.swing.text.DocumentFilter;
 
 /** Form CRUD produk sederhana dengan Java Swing dan JDBC. */
 public class CRUDproduk extends JFrame {
-    private static final String[] KATEGORI_ENUM = {"SPREI", "BED_COVER", "SARUNG_BANTAL_GULING"};
-    private static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover", "Sarung Bantal & Guling"};
+    private static final String[] KATEGORI_ENUM = {"SPREI", "BED_COVER", "SARUNG_BANTAL_GULING", "SPREI_BED_COVER"};
+    private static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover", "Sarung Bantal & Guling", "Sprei & Bed Cover"};
     private static final String[] KAIN_ENUM = {"", "TENCEL", "KATUN_JEPANG", "KATUN_LOKAL", "MICROTENCEL", "MICROTEX"};
     private static final String[] KAIN_LABEL = {"-- Pilih jenis kain --", "Tencel", "Katun Jepang", "Katun Lokal", "Microtencel", "Microtex"};
 
@@ -43,8 +43,6 @@ public class CRUDproduk extends JFrame {
     private final JTextField txtNama = new JTextField();
     private final JComboBox<String> cmbKain = new JComboBox<String>(KAIN_LABEL);
     private final JTextField txtMotif = new JTextField();
-    private final JTextField txtPanjang = new JTextField();
-    private final JTextField txtLebar = new JTextField();
     private final JTextField txtTinggi = new JTextField();
     private final JTextField txtHarga = new JTextField();
     private final JTextField txtStok = new JTextField("0");
@@ -56,8 +54,6 @@ public class CRUDproduk extends JFrame {
     private final Runnable kembaliKeDashboard;
     private final JLabel namaError = errorLabel();
     private final JLabel kainError = errorLabel();
-    private final JLabel panjangError = errorLabel();
-    private final JLabel lebarError = errorLabel();
     private final JLabel tinggiError = errorLabel();
     private final JLabel hargaError = errorLabel();
     private final JLabel stokError = errorLabel();
@@ -71,16 +67,10 @@ public class CRUDproduk extends JFrame {
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLayout(null);
 
-        filterInput(txtPanjang, CRUDproduk::isDecimal);
-        filterInput(txtLebar, CRUDproduk::isDecimal);
         filterInput(txtTinggi, CRUDproduk::isDecimal);
         filterInput(txtHarga, CRUDproduk::isDecimal);
         filterInput(txtStok, value -> value.matches("[0-9]*"));
         txtNama.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiNama));
-        txtPanjang.getDocument().addDocumentListener(documentListener(
-                () -> perbaruiValidasiAngka(txtPanjang, panjangError, "Panjang wajib diisi.")));
-        txtLebar.getDocument().addDocumentListener(documentListener(
-                () -> perbaruiValidasiAngka(txtLebar, lebarError, "Lebar wajib diisi.")));
         txtTinggi.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiTinggi));
         txtHarga.getDocument().addDocumentListener(documentListener(
                 () -> perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.")));
@@ -93,12 +83,8 @@ public class CRUDproduk extends JFrame {
         addLabel("Jenis Kain *", 20, 125, 110); addField(cmbKain, 130, 125, 160);
         addValidation(kainError, 130, 150, 160);
         addLabel("Motif", 300, 125, 60); addField(txtMotif, 360, 125, 180);
-        addLabel("Panjang (cm) *", 20, 160, 110); addField(txtPanjang, 130, 160, 90);
-        addValidation(panjangError, 130, 185, 90);
-        addLabel("Lebar (cm) *", 228, 160, 80); addField(txtLebar, 312, 160, 73);
-        addValidation(lebarError, 312, 185, 73);
-        addLabel("Tinggi karet", 395, 160, 80); addField(txtTinggi, 470, 160, 70);
-        addValidation(tinggiError, 470, 185, 250);
+        addLabel("Tinggi karet", 20, 160, 110); addField(txtTinggi, 130, 160, 90);
+        addValidation(tinggiError, 130, 185, 250);
         addLabel("Harga Dasar *", 20, 195, 110); addField(txtHarga, 130, 195, 160);
         addValidation(hargaError, 130, 220, 160);
         addLabel("Stok *", 300, 195, 60); addField(txtStok, 360, 195, 80);
@@ -189,19 +175,22 @@ public class CRUDproduk extends JFrame {
     }
 
     private void perbaruiValidasiForm() {
-        perbaruiValidasiAngka(txtPanjang, panjangError, "Panjang wajib diisi.");
-        perbaruiValidasiAngka(txtLebar, lebarError, "Lebar wajib diisi.");
         perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.");
         perbaruiValidasiStok();
         perbaruiValidasiTinggi();
     }
 
     private void perbaruiValidasiTinggi() {
-        if (cmbKategori.getSelectedIndex() == 0) {
+        if (isSprei()) {
             perbaruiValidasiAngka(txtTinggi, tinggiError, "Tinggi karet wajib diisi.");
         } else {
             tinggiError.setText(" ");
         }
+    }
+
+    private boolean isSprei() {
+        String kategori = nilaiKategori();
+        return "SPREI".equals(kategori) || "SPREI_BED_COVER".equals(kategori);
     }
 
     private void perbaruiValidasiAngka(JTextField field, JLabel error, String message) {
@@ -226,12 +215,9 @@ public class CRUDproduk extends JFrame {
         perbaruiValidasiNama();
         perbaruiValidasiKain();
         perbaruiValidasiForm();
-        boolean ukuranValid = isValidDecimal(txtPanjang.getText().trim())
-                && isValidDecimal(txtLebar.getText().trim());
-        boolean tinggiValid = cmbKategori.getSelectedIndex() != 0
-                || isValidDecimal(txtTinggi.getText().trim());
+        boolean tinggiValid = !isSprei() || isValidDecimal(txtTinggi.getText().trim());
         return !txtNama.getText().trim().isEmpty() && cmbKain.getSelectedIndex() != 0
-                && ukuranValid && tinggiValid && isValidDecimal(txtHarga.getText().trim())
+                && tinggiValid && isValidDecimal(txtHarga.getText().trim())
                 && stokError.getText().trim().isEmpty();
     }
 
@@ -275,7 +261,7 @@ public class CRUDproduk extends JFrame {
     }
 
     private void aturTinggiKaret() {
-        boolean sprei = cmbKategori.getSelectedIndex() == 0;
+        boolean sprei = isSprei();
         txtTinggi.setEnabled(sprei);
         if (!sprei) txtTinggi.setText("");
         perbaruiValidasiTinggi();
@@ -307,9 +293,7 @@ public class CRUDproduk extends JFrame {
         p.setIdProduk(Integer.parseInt(txtId.getText()));
         p.setKategori(nilaiKategori()); p.setNamaProduk(txtNama.getText().trim());
         p.setJenisKain(nilaiKain()); p.setMotif(txtMotif.getText().trim());
-        p.setPanjang(angkaDesimal(txtPanjang.getText(), "Panjang", true));
-        p.setLebar(angkaDesimal(txtLebar.getText(), "Lebar", true));
-        p.setTinggiKaret(cmbKategori.getSelectedIndex() == 0 ? angkaDesimal(txtTinggi.getText(), "Tinggi karet", true) : null);
+        p.setTinggiKaret(isSprei() ? angkaDesimal(txtTinggi.getText(), "Tinggi karet", true) : null);
         p.setHargaDasar(angkaDesimal(txtHarga.getText(), "Harga dasar", true));
         try { p.setStok(Integer.parseInt(txtStok.getText().trim())); }
         catch (NumberFormatException ex) { throw new IllegalArgumentException("Stok harus berupa bilangan bulat."); }
@@ -364,7 +348,8 @@ public class CRUDproduk extends JFrame {
         model.setRowCount(0);
         NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
         for (Produk p : data) {
-            String ukuran = p.getPanjang() + " x " + p.getLebar();
+            String ukuran = p.getPanjang() != null
+                    ? p.getPanjang() + " x " + p.getLebar() : "Lihat variasi";
             if (p.getTinggiKaret() != null) ukuran += " x " + p.getTinggiKaret();
             model.addRow(new Object[] {p.getIdProduk(), labelKategori(p.getKategori()), p.getNamaProduk(),
                 labelKain(p.getJenisKain()), ukuran, rupiah.format(p.getHargaDasar()), p.getStok()});
@@ -389,7 +374,6 @@ public class CRUDproduk extends JFrame {
             txtId.setText(String.valueOf(p.getIdProduk()));
             setComboKategori(p.getKategori()); setComboKain(p.getJenisKain());
             txtNama.setText(p.getNamaProduk()); txtMotif.setText(p.getMotif() == null ? "" : p.getMotif());
-            txtPanjang.setText(p.getPanjang().toPlainString()); txtLebar.setText(p.getLebar().toPlainString());
             txtTinggi.setText(p.getTinggiKaret() == null ? "" : p.getTinggiKaret().toPlainString());
             txtHarga.setText(p.getHargaDasar().toPlainString()); txtStok.setText(String.valueOf(p.getStok()));
             txtFoto.setText(p.getFoto() == null ? "" : p.getFoto()); txtDeskripsi.setText(p.getDeskripsi() == null ? "" : p.getDeskripsi());
@@ -406,7 +390,7 @@ public class CRUDproduk extends JFrame {
 
     private void kosongkanForm() {
         txtId.setText("0"); cmbKategori.setSelectedIndex(0); cmbKain.setSelectedIndex(0);
-        txtNama.setText(""); txtMotif.setText(""); txtPanjang.setText(""); txtLebar.setText("");
+        txtNama.setText(""); txtMotif.setText("");
         txtTinggi.setText(""); txtHarga.setText(""); txtStok.setText("0"); txtFoto.setText("");
         txtDeskripsi.setText(""); tblProduk.clearSelection(); aturTinggiKaret();
     }

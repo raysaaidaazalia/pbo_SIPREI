@@ -26,6 +26,7 @@ public class Produk {
     private Integer lebarSarungBantal;
     private Integer panjangSarungGuling;
     private Integer lebarSarungGuling;
+    private BigDecimal tambahanSetSarungHarga;
     private BigDecimal hargaDasar;
     private int stok;
     private String foto;
@@ -70,6 +71,9 @@ public class Produk {
     /** Mengambil lebar standar sarung guling. */
     public Integer getLebarSarungGuling() { return lebarSarungGuling; }
 
+    /** Mengambil harga tambahan satu set sarung. */
+    public BigDecimal getTambahanSetSarungHarga() { return tambahanSetSarungHarga; }
+
     /** Mengambil daftar variasi ukuran produk. */
     public List<Variasi> getVariasi() {
         return java.util.Collections.unmodifiableList(variasi);
@@ -99,11 +103,13 @@ public class Produk {
     /** Mengambil produk dan variasinya untuk form pemesanan pada skema database terbaru. */
     public List<Produk> getAllForPemesanan() throws SQLException {
         Map<Integer, Produk> produkById = new LinkedHashMap<>();
-        String sqlProduk = "SELECT id_produk, kategori_produk, nama_produk, jenis_kain, motif, "
-                + "tinggi_standar, panjang_sarung_bantal_standar, lebar_sarung_bantal_standar, "
-                + "panjang_sarung_guling_standar, lebar_sarung_guling_standar, "
-                + "harga_dasar, stok, gambar_produk, deskripsi "
-                + "FROM public.produk ORDER BY id_produk";
+        String sqlProduk = "SELECT p.id_produk, p.nama_produk, k.kategori_utama AS kategori_produk, "
+                + "p.jenis_kain, p.motif, p.tinggi_standar, p.panjang_sarung_bantal_standar, "
+                + "p.lebar_sarung_bantal_standar, p.panjang_sarung_guling_standar, "
+                + "p.lebar_sarung_guling_standar, p.harga_set_sarung, p.tambahan_set_sarung_harga, "
+                + "p.gambar_produk, p.deskripsi FROM public.v_produk p "
+                + "LEFT JOIN public.v_produk_kategori_utama k ON k.id_produk = p.id_produk "
+                + "ORDER BY p.id_produk";
         try (Connection connection = DBHelper.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sqlProduk);
                 ResultSet result = statement.executeQuery()) {
@@ -119,8 +125,8 @@ public class Produk {
                 produk.lebarSarungBantal = nullableInteger(result, "lebar_sarung_bantal_standar");
                 produk.panjangSarungGuling = nullableInteger(result, "panjang_sarung_guling_standar");
                 produk.lebarSarungGuling = nullableInteger(result, "lebar_sarung_guling_standar");
-                produk.hargaDasar = result.getBigDecimal("harga_dasar");
-                produk.stok = result.getInt("stok");
+                produk.hargaDasar = result.getBigDecimal("harga_set_sarung");
+                produk.tambahanSetSarungHarga = result.getBigDecimal("tambahan_set_sarung_harga");
                 produk.foto = result.getString("gambar_produk");
                 produk.deskripsi = result.getString("deskripsi");
                 produkById.put(produk.idProduk, produk);
@@ -145,6 +151,19 @@ public class Produk {
                 }
             }
         }
+
+        for (Produk produk : produkById.values()) {
+            if (produk.hargaDasar != null) {
+                Integer panjang = produk.panjangSarungBantal != null
+                        ? produk.panjangSarungBantal : produk.panjangSarungGuling;
+                Integer lebar = produk.lebarSarungBantal != null
+                        ? produk.lebarSarungBantal : produk.lebarSarungGuling;
+                if (panjang != null && lebar != null) {
+                    produk.variasi.add(new Variasi("SARUNG_BANTAL_GULING", panjang, lebar,
+                            null, null, null, produk.hargaDasar));
+                }
+            }
+        }
         return new ArrayList<>(produkById.values());
     }
 
@@ -164,13 +183,21 @@ public class Produk {
         private final BigDecimal harga;
 
         private Variasi(ResultSet result) throws SQLException {
-            jenis = result.getString("jenis_variasi");
-            panjangKasur = result.getInt("panjang_kasur");
-            lebarKasur = result.getInt("lebar_kasur");
-            panjangBedcover = integerAtauNull(result, "panjang_bedcover");
-            lebarBedcover = integerAtauNull(result, "lebar_bedcover");
-            isiSarung = integerAtauNull(result, "isi_sarung");
-            harga = result.getBigDecimal("harga");
+            this(result.getString("jenis_variasi"), result.getInt("panjang_kasur"),
+                    result.getInt("lebar_kasur"), integerAtauNull(result, "panjang_bedcover"),
+                    integerAtauNull(result, "lebar_bedcover"), integerAtauNull(result, "isi_sarung"),
+                    result.getBigDecimal("harga"));
+        }
+
+        private Variasi(String jenis, int panjangKasur, int lebarKasur, Integer panjangBedcover,
+                Integer lebarBedcover, Integer isiSarung, BigDecimal harga) {
+            this.jenis = jenis;
+            this.panjangKasur = panjangKasur;
+            this.lebarKasur = lebarKasur;
+            this.panjangBedcover = panjangBedcover;
+            this.lebarBedcover = lebarBedcover;
+            this.isiSarung = isiSarung;
+            this.harga = harga;
         }
 
         private static Integer integerAtauNull(ResultSet result, String kolom) throws SQLException {
@@ -243,10 +270,9 @@ public class Produk {
         if (idProduk == 0) {
 
             String sql = "INSERT INTO public.produk "
-                    + "(kategori_produk, nama_produk, jenis_kain, motif, "
-                    + "tinggi_standar, "
-                    + "harga_dasar, stok, gambar_produk, deskripsi) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    + "(nama_produk, jenis_kain, motif, tinggi_standar, "
+                    + "gambar_produk, deskripsi) "
+                    + "VALUES (?, ?, ?, ?, ?, ?) "
                     + "RETURNING id_produk";
 
             try (Connection c = DBHelper.getConnection();
@@ -266,16 +292,15 @@ public class Produk {
         }
 
         String sql = "UPDATE public.produk SET "
-                + "kategori_produk=?, nama_produk=?, jenis_kain=?, motif=?, "
-                + "tinggi_standar=?, "
-                + "harga_dasar=?, stok=?, gambar_produk=?, deskripsi=? "
+                + "nama_produk=?, jenis_kain=?, motif=?, tinggi_standar=?, "
+                + "gambar_produk=?, deskripsi=? "
                 + "WHERE id_produk=?";
 
         try (Connection c = DBHelper.getConnection();
              PreparedStatement ps = c.prepareStatement(sql)) {
 
             bindFields(ps, 1);
-            ps.setInt(10, idProduk);
+            ps.setInt(7, idProduk);
 
             return ps.executeUpdate() > 0;
         }
@@ -285,18 +310,12 @@ public class Produk {
     private void bindFields(PreparedStatement ps, int start)
             throws SQLException {
 
-        // Kolom kategori_produk dan jenis_kain bertipe ENUM
-        ps.setObject(start, kategori, Types.OTHER);
-        ps.setString(start + 1, namaProduk);
-        ps.setObject(start + 2, jenisKain, Types.OTHER);
-        ps.setString(start + 3, emptyToNull(motif));
-
-        setInteger(ps, start + 4, tinggiKaret);
-
-        ps.setBigDecimal(start + 5, hargaDasar);
-        ps.setInt(start + 6, stok);
-        ps.setString(start + 7, emptyToNull(foto));
-        ps.setString(start + 8, emptyToNull(deskripsi));
+        ps.setString(start, namaProduk);
+        ps.setObject(start + 1, jenisKain, Types.OTHER);
+        ps.setString(start + 2, emptyToNull(motif));
+        setInteger(ps, start + 3, tinggiKaret);
+        ps.setString(start + 4, emptyToNull(foto));
+        ps.setString(start + 5, emptyToNull(deskripsi));
     }
 
     // Mengisi kolom integer PostgreSQL

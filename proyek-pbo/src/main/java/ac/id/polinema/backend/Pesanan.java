@@ -128,8 +128,7 @@ public final class Pesanan {
         private int panjang;
         private int lebar;
         private Integer tinggi;
-        private int sarungBantal;
-        private int sarungGuling;
+        private int jumlahSetTambahan;
         private Integer panjangSarungBantal;
         private Integer lebarSarungBantal;
         private Integer panjangSarungGuling;
@@ -150,10 +149,9 @@ public final class Pesanan {
             tinggi = tinggiCm;
         }
 
-        /** Mengisi jumlah tambahan sarung bantal dan sarung guling. */
-        public void setTambahan(int jumlahSarungBantal, int jumlahSarungGuling) {
-            sarungBantal = jumlahSarungBantal;
-            sarungGuling = jumlahSarungGuling;
+        /** Mengisi jumlah set sarung tambahan. */
+        public void setJumlahSetTambahan(int jumlah) {
+            jumlahSetTambahan = jumlah;
         }
 
         /** Menyimpan snapshot ukuran sarung bantal dan guling dari produk. */
@@ -193,12 +191,8 @@ public final class Pesanan {
             return tinggi;
         }
 
-        public int getSarungBantal() {
-            return sarungBantal;
-        }
-
-        public int getSarungGuling() {
-            return sarungGuling;
+        public int getJumlahSetTambahan() {
+            return jumlahSetTambahan;
         }
 
         public Integer getPanjangSarungBantal() {
@@ -228,9 +222,10 @@ public final class Pesanan {
                 + "catatan_alamat, metode_pengiriman) VALUES (?, ?, ?, CAST(? AS metode_pengiriman_enum)) "
                 + "RETURNING id_pesanan";
         private static final String INSERT_DETAIL = "INSERT INTO public.detail_pesanan (id_pesanan, id_produk, "
-                + "tipe_ukuran, jumlah, panjang, lebar, tinggi, tambah_sarban, tambah_sargul, catatan_pesanan, "
-                + "panjang_sarung_bantal, lebar_sarung_bantal, panjang_sarung_guling, lebar_sarung_guling) "
-                + "VALUES (?, ?, CAST(? AS tipe_ukuran_enum), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "tipe_ukuran, jumlah, panjang, lebar, tinggi, catatan_pesanan, jumlah_set_tambahan) "
+                + "VALUES (?, ?, CAST(? AS tipe_ukuran_enum), ?, ?, ?, ?, ?, ?) RETURNING id_detail";
+        private static final String INSERT_DETAIL_TAMBAHAN = "INSERT INTO public.detail_pesanan_tambahan "
+                + "(id_detail, jenis_sarung, panjang, lebar) VALUES (?, ?, ?, ?)";
         private static final String UPDATE_INVOICE = "UPDATE public.pesanan SET no_invoice = 'INV-' "
                 + "|| to_char(tanggal_pesan, 'YYYYMMDD') || '-' || lpad(id_pesanan::text, 4, '0') "
                 + "WHERE id_pesanan = ? RETURNING no_invoice";
@@ -284,15 +279,33 @@ public final class Pesanan {
             params.add(item.getPanjang());
             params.add(item.getLebar());
             params.add(item.getTinggi());
-            params.add(item.getSarungBantal());
-            params.add(item.getSarungGuling());
             params.add(item.getCatatan());
-            params.add(item.getPanjangSarungBantal());
-            params.add(item.getLebarSarungBantal());
-            params.add(item.getPanjangSarungGuling());
-            params.add(item.getLebarSarungGuling());
+            params.add(item.getJumlahSetTambahan());
             try (PreparedStatement statement = connection.prepareStatement(INSERT_DETAIL)) {
                 isiParameter(statement, params);
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) {
+                        throw new SQLException("Detail pesanan tidak berhasil disimpan.");
+                    }
+                    int idDetail = result.getInt("id_detail");
+                    simpanUkuranTambahan(connection, idDetail, "BANTAL",
+                            item.getPanjangSarungBantal(), item.getLebarSarungBantal());
+                    simpanUkuranTambahan(connection, idDetail, "GULING",
+                            item.getPanjangSarungGuling(), item.getLebarSarungGuling());
+                }
+            }
+        }
+
+        private static void simpanUkuranTambahan(Connection connection, int idDetail,
+                String jenisSarung, Integer panjang, Integer lebar) throws SQLException {
+            if (panjang == null || lebar == null) {
+                return;
+            }
+            try (PreparedStatement statement = connection.prepareStatement(INSERT_DETAIL_TAMBAHAN)) {
+                statement.setInt(1, idDetail);
+                statement.setString(2, jenisSarung);
+                statement.setInt(3, panjang);
+                statement.setInt(4, lebar);
                 statement.executeUpdate();
             }
         }
