@@ -130,6 +130,10 @@ public final class Pesanan {
         private Integer tinggi;
         private int sarungBantal;
         private int sarungGuling;
+        private Integer panjangSarungBantal;
+        private Integer lebarSarungBantal;
+        private Integer panjangSarungGuling;
+        private Integer lebarSarungGuling;
         private String catatan;
 
         /** Membuat item untuk produk, tipe ukuran, dan jumlah tertentu. */
@@ -150,6 +154,15 @@ public final class Pesanan {
         public void setTambahan(int jumlahSarungBantal, int jumlahSarungGuling) {
             sarungBantal = jumlahSarungBantal;
             sarungGuling = jumlahSarungGuling;
+        }
+
+        /** Menyimpan snapshot ukuran sarung bantal dan guling dari produk. */
+        public void setUkuranSarung(Integer panjangBantal, Integer lebarBantal,
+                Integer panjangGuling, Integer lebarGuling) {
+            panjangSarungBantal = panjangBantal;
+            lebarSarungBantal = lebarBantal;
+            panjangSarungGuling = panjangGuling;
+            lebarSarungGuling = lebarGuling;
         }
 
         public void setCatatan(String catatan) {
@@ -188,6 +201,22 @@ public final class Pesanan {
             return sarungGuling;
         }
 
+        public Integer getPanjangSarungBantal() {
+            return panjangSarungBantal;
+        }
+
+        public Integer getLebarSarungBantal() {
+            return lebarSarungBantal;
+        }
+
+        public Integer getPanjangSarungGuling() {
+            return panjangSarungGuling;
+        }
+
+        public Integer getLebarSarungGuling() {
+            return lebarSarungGuling;
+        }
+
         public String getCatatan() {
             return catatan;
         }
@@ -199,8 +228,9 @@ public final class Pesanan {
                 + "catatan_alamat, metode_pengiriman) VALUES (?, ?, ?, CAST(? AS metode_pengiriman_enum)) "
                 + "RETURNING id_pesanan";
         private static final String INSERT_DETAIL = "INSERT INTO public.detail_pesanan (id_pesanan, id_produk, "
-                + "tipe_ukuran, jumlah, panjang, lebar, tinggi, tambah_sarban, tambah_sargul, catatan_pesanan) "
-                + "VALUES (?, ?, CAST(? AS tipe_ukuran_enum), ?, ?, ?, ?, ?, ?, ?)";
+                + "tipe_ukuran, jumlah, panjang, lebar, tinggi, tambah_sarban, tambah_sargul, catatan_pesanan, "
+                + "panjang_sarung_bantal, lebar_sarung_bantal, panjang_sarung_guling, lebar_sarung_guling) "
+                + "VALUES (?, ?, CAST(? AS tipe_ukuran_enum), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         private static final String UPDATE_INVOICE = "UPDATE public.pesanan SET no_invoice = 'INV-' "
                 + "|| to_char(tanggal_pesan, 'YYYYMMDD') || '-' || lpad(id_pesanan::text, 4, '0') "
                 + "WHERE id_pesanan = ? RETURNING no_invoice";
@@ -257,6 +287,10 @@ public final class Pesanan {
             params.add(item.getSarungBantal());
             params.add(item.getSarungGuling());
             params.add(item.getCatatan());
+            params.add(item.getPanjangSarungBantal());
+            params.add(item.getLebarSarungBantal());
+            params.add(item.getPanjangSarungGuling());
+            params.add(item.getLebarSarungGuling());
             try (PreparedStatement statement = connection.prepareStatement(INSERT_DETAIL)) {
                 isiParameter(statement, params);
                 statement.executeUpdate();

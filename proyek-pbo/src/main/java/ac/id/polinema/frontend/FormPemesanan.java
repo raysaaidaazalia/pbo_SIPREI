@@ -89,7 +89,7 @@ public final class FormPemesanan extends JFrame {
         RoseTheme.apply(layar);
 
         try {
-            isianProduk.isiProduk(new Produk().getAll(), idProduk);
+            isianProduk.isiProduk(new Produk().getAllForPemesanan(), idProduk);
         } catch (SQLException exception) {
             gagal(exception);
         }
@@ -176,7 +176,7 @@ public final class FormPemesanan extends JFrame {
         private final List<Produk> daftarProduk = new ArrayList<>();
         private final JComboBox<String> cmbProduk = new JComboBox<>();
         private final JTextField txtHarga = new JTextField();
-        private final JComboBox<Pesanan.TipeUkuran> cmbUkuran = new JComboBox<>(Pesanan.TipeUkuran.values());
+        private final JComboBox<PilihanUkuran> cmbUkuran = new JComboBox<>();
         private final JTextField txtPanjang = new JTextField();
         private final JTextField txtLebar = new JTextField();
         private final JTextField txtTinggi = new JTextField();
@@ -232,11 +232,16 @@ public final class FormPemesanan extends JFrame {
             Bantu.angkaSaja(txtSarban);
             Bantu.angkaSaja(txtSargul);
 
-            // Standar: ukuran diambil dari produk. Custom: ukuran diketik pelanggan.
-            cmbProduk.addActionListener(event -> aturUkuran());
-            cmbUkuran.addActionListener(event -> aturUkuran());
-            cmbProduk.addActionListener(event -> perbaruiValidasi());
-            cmbUkuran.addActionListener(event -> perbaruiValidasi());
+            // Standar: ukuran diambil dari variasi produk. Custom: ukuran diketik pelanggan.
+            cmbProduk.addActionListener(event -> {
+                isiPilihanUkuran(produkTerpilih());
+                aturUkuran();
+                perbaruiValidasi();
+            });
+            cmbUkuran.addActionListener(event -> {
+                aturUkuran();
+                perbaruiValidasi();
+            });
             txtPanjang.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
             txtLebar.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
             txtTinggi.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
@@ -260,6 +265,8 @@ public final class FormPemesanan extends JFrame {
                     cmbProduk.setSelectedIndex(i);
                 }
             }
+            isiPilihanUkuran(produkTerpilih());
+            aturUkuran();
         }
 
         /** Membaca isian menjadi item pesanan; melempar IllegalArgumentException jika tidak valid. */
@@ -270,7 +277,11 @@ public final class FormPemesanan extends JFrame {
             if (produk == null) {
                 throw new IllegalArgumentException("Pilih produk yang dipesan.");
             }
-            Pesanan.TipeUkuran tipe = (Pesanan.TipeUkuran) cmbUkuran.getSelectedItem();
+            PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
+            if (pilihan == null) {
+                throw new IllegalArgumentException("Pilih ukuran.");
+            }
+            Pesanan.TipeUkuran tipe = pilihan.getTipe();
             if (!validAngka(txtJumlah, 1) || !validTambahan(txtSarban) || !validTambahan(txtSargul)) {
                 throw new IllegalArgumentException("Periksa kembali jumlah dan tambahan sarung.");
             }
@@ -278,8 +289,11 @@ public final class FormPemesanan extends JFrame {
             Pesanan.Item item = new Pesanan.Item(produk.getIdProduk(), tipe, jumlah);
             if (tipe == Pesanan.TipeUkuran.STANDAR) {
                 Bantu.cekStok(produk, jumlah);
-                item.setUkuran(Bantu.bulat(produk.getPanjang()), Bantu.bulat(produk.getLebar()),
+                Produk.Variasi variasi = pilihan.getVariasi();
+                item.setUkuran(variasi.getPanjangKasur(), variasi.getLebarKasur(),
                         Bantu.bulatAtauNull(produk.getTinggiKaret()));
+                item.setUkuranSarung(produk.getPanjangSarungBantal(), produk.getLebarSarungBantal(),
+                        produk.getPanjangSarungGuling(), produk.getLebarSarungGuling());
             } else {
                 if (!validAngka(txtPanjang, 1) || !validAngka(txtLebar, 1)
                         || (Bantu.sprei(produk) && !validAngka(txtTinggi, 1))) {
@@ -296,7 +310,7 @@ public final class FormPemesanan extends JFrame {
 
         void kosongkan() {
             cmbProduk.setSelectedIndex(-1);
-            cmbUkuran.setSelectedItem(Pesanan.TipeUkuran.STANDAR);
+            cmbUkuran.setSelectedIndex(-1);
             txtJumlah.setText("1");
             txtSarban.setText("0");
             txtSargul.setText("0");
@@ -310,9 +324,10 @@ public final class FormPemesanan extends JFrame {
         }
 
         private void perbaruiValidasi() {
-            boolean custom = cmbUkuran.getSelectedItem() == Pesanan.TipeUkuran.CUSTOM;
+            PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
+            boolean custom = pilihan != null && pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM;
             errProduk.setText(validasiAktif && produkTerpilih() == null ? "Pilih produk." : " ");
-            errUkuran.setText(validasiAktif && cmbUkuran.getSelectedItem() == null ? "Pilih ukuran." : " ");
+            errUkuran.setText(validasiAktif && pilihan == null ? "Pilih ukuran." : " ");
             setValidasiAngka(errJumlah, txtJumlah, 1, "Jumlah minimal 1.", true);
             setValidasiAngka(errSarban, txtSarban, 0, "Isi angka 0 atau lebih.", false);
             setValidasiAngka(errSargul, txtSargul, 0, "Isi angka 0 atau lebih.", false);
@@ -359,6 +374,10 @@ public final class FormPemesanan extends JFrame {
 
         BigDecimal hargaProdukTerpilih() {
             Produk produk = produkTerpilih();
+            PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
+            if (pilihan != null && pilihan.getVariasi() != null) {
+                return pilihan.getVariasi().getHarga();
+            }
             return produk == null ? BigDecimal.ZERO : produk.getHargaDasar();
         }
 
@@ -377,7 +396,8 @@ public final class FormPemesanan extends JFrame {
 
             private final List<Pesanan.Item> items = new ArrayList<>();
             private final DefaultTableModel model = new DefaultTableModel(
-                    new Object[] {"Produk", "Harga Dasar", "Ukuran", "Jumlah", "Sarung bantal", "Sarung guling", "Catatan"}, 0) {
+                    new Object[] {"Produk", "Harga", "Ukuran", "Jumlah", "Sarung bantal",
+                        "Sarung guling", "Catatan"}, 0) {
                 private static final long serialVersionUID = 1L;
 
                 @Override
@@ -468,12 +488,6 @@ public final class FormPemesanan extends JFrame {
                 perbaruiJudul();
             }
 
-            void kosongkan() {
-                items.clear();
-                model.setRowCount(0);
-                perbaruiJudul();
-            }
-
             private void perbaruiJudul() {
                 judul.setText("3. Keranjang (" + items.size() + " item)");
             }
@@ -481,26 +495,85 @@ public final class FormPemesanan extends JFrame {
 
         private void aturUkuran() {
             Produk produk = produkTerpilih();
-            boolean custom = cmbUkuran.getSelectedItem() == Pesanan.TipeUkuran.CUSTOM;
+            PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
+            boolean custom = pilihan != null && pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM;
             txtPanjang.setEditable(custom);
             txtLebar.setEditable(custom);
             txtTinggi.setEditable(custom && Bantu.sprei(produk));
-            txtHarga.setText(Bantu.infoHarga(produk, custom));
+            txtHarga.setText(Bantu.infoHarga(produk, pilihan));
             if (!custom) {
-                isiUkuranStandar(produk);
+                isiUkuranStandar(pilihan);
+            } else {
+                txtPanjang.setText("");
+                txtLebar.setText("");
+                txtTinggi.setText("");
             }
         }
 
-        private void isiUkuranStandar(Produk produk) {
-            if (produk == null) {
+        private void isiPilihanUkuran(Produk produk) {
+            cmbUkuran.removeAllItems();
+            if (produk != null) {
+                for (Produk.Variasi variasi : produk.getVariasi()) {
+                    cmbUkuran.addItem(new PilihanUkuran(variasi));
+                }
+                cmbUkuran.addItem(PilihanUkuran.custom());
+                cmbUkuran.setSelectedIndex(0);
+            }
+        }
+
+        private void isiUkuranStandar(PilihanUkuran pilihan) {
+            if (pilihan == null || pilihan.getVariasi() == null) {
                 txtPanjang.setText("");
                 txtLebar.setText("");
                 txtTinggi.setText("");
                 return;
             }
-            txtPanjang.setText(Bantu.teks(produk.getPanjang()));
-            txtLebar.setText(Bantu.teks(produk.getLebar()));
-            txtTinggi.setText(Bantu.teks(produk.getTinggiKaret()));
+            txtPanjang.setText(String.valueOf(pilihan.getVariasi().getPanjangKasur()));
+            txtLebar.setText(String.valueOf(pilihan.getVariasi().getLebarKasur()));
+            txtTinggi.setText(Bantu.teks(produkTerpilih().getTinggiKaret()));
+        }
+
+        private static final class PilihanUkuran {
+            private final Pesanan.TipeUkuran tipe;
+            private final Produk.Variasi variasi;
+
+            private PilihanUkuran(Pesanan.TipeUkuran tipe, Produk.Variasi variasi) {
+                this.tipe = tipe;
+                this.variasi = variasi;
+            }
+
+            PilihanUkuran(Produk.Variasi variasi) {
+                this(Pesanan.TipeUkuran.STANDAR, variasi);
+            }
+
+            static PilihanUkuran custom() {
+                return new PilihanUkuran(Pesanan.TipeUkuran.CUSTOM, null);
+            }
+
+            Pesanan.TipeUkuran getTipe() {
+                return tipe;
+            }
+
+            Produk.Variasi getVariasi() {
+                return variasi;
+            }
+
+            @Override
+            public String toString() {
+                if (variasi == null) {
+                    return "Custom";
+                }
+                String label = variasi.getJenis().replace('_', ' ') + " - "
+                        + variasi.getPanjangKasur() + " x " + variasi.getLebarKasur() + " cm";
+                if (variasi.getPanjangBedcover() != null) {
+                    label += " (bed cover " + variasi.getPanjangBedcover() + " x "
+                            + variasi.getLebarBedcover() + " cm)";
+                }
+                if (variasi.getIsiSarung() != null) {
+                    label += " + " + variasi.getIsiSarung() + " sarung";
+                }
+                return label;
+            }
         }
     }
 
@@ -557,12 +630,6 @@ public final class FormPemesanan extends JFrame {
             pesanan.setCatatanAlamat(Bantu.opsional(txtCatatanAlamat.getText()));
             pesanan.setMetode((Pesanan.Metode) cmbMetode.getSelectedItem());
             return pesanan;
-        }
-
-        void kosongkan() {
-            txtAlamat.setText("");
-            txtCatatanAlamat.setText("");
-            cmbMetode.setSelectedIndex(0);
         }
 
         private void perbaruiValidasiAlamat() {
@@ -677,10 +744,6 @@ public final class FormPemesanan extends JFrame {
             return bersih.isEmpty() ? null : bersih;
         }
 
-        static int bulat(BigDecimal nilai) {
-            return nilai.intValue();
-        }
-
         static Integer bulatAtauNull(BigDecimal nilai) {
             return nilai == null ? null : nilai.intValue();
         }
@@ -699,15 +762,18 @@ public final class FormPemesanan extends JFrame {
 
         /** True jika produk termasuk kategori sprei (yang memakai tinggi karet). */
         static boolean sprei(Produk produk) {
-            return produk != null && "SPREI".equals(produk.getKategori());
+            return produk != null && ("SPREI".equals(produk.getKategori())
+                    || "SPREI_BED_COVER".equals(produk.getKategori()));
         }
 
         /** Teks harga: standar menampilkan harga dasar, custom menampilkan keterangan admin. */
-        static String infoHarga(Produk produk, boolean custom) {
+        static String infoHarga(Produk produk, IsianProduk.PilihanUkuran pilihan) {
             if (produk == null) return "";
-            if (custom) return "Ditentukan oleh admin";
+            if (pilihan == null || pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM) {
+                return "Ditentukan oleh admin";
+            }
             return NumberFormat.getCurrencyInstance(new Locale("id", "ID"))
-                    .format(produk.getHargaDasar());
+                    .format(pilihan.getVariasi().getHarga());
         }
     }
 }
