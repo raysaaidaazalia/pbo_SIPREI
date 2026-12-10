@@ -208,18 +208,6 @@ public class User {
         DBHelper.executeQuery(sql, idUser);
     }
 
-    // Dipakai form login. Jika email/kata sandi salah, id objek yang dikembalikan
-    // bernilai 0.
-    // CATATAN: saat ini kata sandi dibandingkan apa adanya. Jika kolom password di
-    // database berisi hash (misalnya bcrypt), bagian pengecekan ini perlu diganti.
-    public User login(String email, String password) {
-        User user = getByEmail(email);
-        if (user.getIdUser() != 0 && user.getPassword().equals(password)) {
-            return user;
-        }
-        return new User();
-    }
-
     @Override
     public String toString() {
         return nama;

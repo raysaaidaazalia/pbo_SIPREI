@@ -6,7 +6,11 @@ import java.sql.SQLException;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
-/** Jendela login khusus admin (role ADMIN); pendaftaran admin butuh kode registrasi. */
+/**
+ * Jendela login khusus admin (role ADMIN). Pendaftaran admin baru tidak memakai
+ * kode registrasi, tetapi harus diverifikasi dengan email dan kata sandi
+ * seorang admin yang sudah aktif.
+ */
 public final class LoginAdmin extends LoginForm {
     private static final long serialVersionUID = 1L;
 
