@@ -2,6 +2,7 @@ ac\id\polinema\frontend\CRUDproduk$2.class
 ac\id\polinema\frontend\FormPemesanan.class
 ac\id\polinema\frontend\LoginForm$1.class
 ac\id\polinema\frontend\Register$1.class
+ac\id\polinema\backend\FotoStorage.class
 ac\id\polinema\frontend\RoseTheme.class
 ac\id\polinema\backend\Pesanan$Metode.class
 ac\id\polinema\frontend\FormPemesanan$IsianProduk$PilihanUkuran.class
