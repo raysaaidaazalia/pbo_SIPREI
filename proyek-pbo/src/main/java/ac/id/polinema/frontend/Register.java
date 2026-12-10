@@ -374,3 +374,17 @@ public final class Register extends JFrame {
         form.add(component, constraints);
     }
 }
+
+
+
+// private static String validateAddress(String value) {
+//     String address = value.trim();
+
+//     if (address.isEmpty()) {
+//         return "Alamat wajib diisi.";
+//     }
+
+//     return address.length() <= 255
+//             ? ""
+//             : "Alamat maksimal 255 karakter.";
+// }
