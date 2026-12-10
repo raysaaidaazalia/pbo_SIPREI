@@ -251,6 +251,11 @@ public class CRUDproduk extends JFrame {
     private void simpan() {
         try {
             Produk p = ambilDariForm();
+
+            // if (p.namaSudahAda(p.getNamaProduk(), p.getIdProduk())) {
+            //     throw new IllegalArgumentException("Nama produk tidak boleh sama. "
+            //             + "Sudah ada produk dengan nama \"" + p.getNamaProduk() + "\".");
+            // }
             if (!p.getFoto().startsWith("supabase://")) {
                 p.setFoto(FotoStorage.upload(new File(p.getFoto())));
                 txtFoto.setText(p.getFoto());

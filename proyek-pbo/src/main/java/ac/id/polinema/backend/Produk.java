@@ -269,6 +269,21 @@ public class Produk {
         return null;
     }
 
+    // // VALIDASI: cek apakah nama produk sudah dipakai produk lain
+    // // idKecuali = id produk yang sedang diedit (0 jika produk baru)
+    // public boolean namaSudahAda(String nama, int idKecuali) throws SQLException {
+    //     String sql = "SELECT 1 FROM public.produk "
+    //             + "WHERE LOWER(TRIM(nama_produk)) = LOWER(TRIM(?)) AND id_produk <> ?";
+    //     try (Connection c = DBHelper.getConnection();
+    //             PreparedStatement ps = c.prepareStatement(sql)) {
+    //         ps.setString(1, nama);
+    //         ps.setInt(2, idKecuali);
+    //         try (ResultSet rs = ps.executeQuery()) {
+    //             return rs.next();
+    //         }
+    //     }
+    // }
+
     // CREATE dan UPDATE: produk, variasi, dan ukuran sarung disimpan dalam satu transaksi
     public boolean save() throws SQLException {
         try (Connection c = DBHelper.getConnection()) {
