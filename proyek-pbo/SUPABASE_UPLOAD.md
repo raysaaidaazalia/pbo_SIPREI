@@ -68,3 +68,48 @@ Dari root repository, kompilasi proyek dapat dijalankan dengan:
 ```powershell
 mvn -f .\proyek-pbo\pom.xml -q -DskipTests compile
 ```
+
+
+JLabel addressError = errorLabel();
+
+private static String validateAddress(String value) {
+    String address = value.trim();
+
+    if (address.isEmpty()) {
+        return "Alamat wajib diisi.";
+    }
+
+    return address.length() <= 255
+            ? ""
+            : "Alamat maksimal 255 karakter.";
+}
+
+
+JTextField address = new JTextField(INPUT_COLUMNS);
+
+validateText(address, addressError, Register::validateAddress);
+
+
+addField(form, "Alamat", address, addressError);
+
+
+private static String validateAddress(String value) {
+    String address = value.trim();
+
+    if (address.isEmpty()) {
+        return "Alamat wajib diisi.";
+    }
+
+    if (address.length() < 10) {
+        return "Alamat minimal 10 karakter.";
+    }
+
+    if (address.length() > 255) {
+        return "Alamat maksimal 255 karakter.";
+    }
+
+    return "";
+}
+
+
+& showValidation(addressError, validateAddress(address.getText()))
