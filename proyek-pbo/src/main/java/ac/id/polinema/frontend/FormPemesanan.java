@@ -147,10 +147,13 @@ public final class FormPemesanan extends JFrame {
     // Dipanggil saat tombol "Tambah ke Keranjang" diklik
     private void tambahKeKeranjang() {
         try {
-            // Validasi: alamat wajib diisi sebelum boleh menambah item ke keranjang
+            // Aktifkan semua validasi sekaligus supaya semua pesan error muncul bersamaan
+            isianProduk.aktifkanValidasi();
+            isianPengiriman.tandaiAlamatWajib();
+
+            // Cek alamat dulu — wajib diisi sebelum boleh menambah item
             String alamat = isianPengiriman.getAlamat();
             if (alamat == null) {
-                isianPengiriman.tandaiAlamatWajib(); // tampilkan pesan error inline di bawah field
                 return;
             }
             // Baca & validasi isian produk → hasilkan objek Item
@@ -443,6 +446,12 @@ public final class FormPemesanan extends JFrame {
             };
             workerFoto = worker;
             worker.execute();
+        }
+
+        /** Aktifkan tampilan validasi real-time tanpa melempar exception. */
+        void aktifkanValidasi() {
+            validasiAktif = true;
+            perbaruiValidasi();
         }
 
         private Produk produkTerpilih() {
@@ -779,11 +788,6 @@ public final class FormPemesanan extends JFrame {
 
             Produk.Variasi getVariasi() {
                 return variasi;
-            }
-
-            /** True jika ini pilihan Custom Sprei (memerlukan tinggi karet). */
-            boolean adalahCustomSprei() {
-                return "Custom Sprei".equals(labelCustom);
             }
 
             /** True jika ini pilihan Custom Bed Cover (tanpa tinggi karet). */
