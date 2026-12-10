@@ -37,21 +37,26 @@ import javax.swing.text.DocumentFilter;
 /**
  * Form buat pesanan dengan keranjang produk.
  * Harga variasi menjadi referensi; tagihan final ditetapkan admin saat verifikasi pesanan.
+ *
+ * ALUR UTAMA:
+ *   1. Pelanggan pilih produk + ukuran → klik "Tambah ke Keranjang"
+ *   2. Pelanggan isi alamat + metode pengiriman
+ *   3. Pilih item di keranjang → klik "Checkout" → pesanan tersimpan ke database
  */
 public final class FormPemesanan extends JFrame {
     private static final long serialVersionUID = 1L;
     private static final Logger LOGGER = Logger.getLogger(FormPemesanan.class.getName());
     private static final int LEBAR_FRAME = 780;
-    private static final int TINGGI_FRAME = 700;
+    private static final int TINGGI_FRAME = 720;
 
     // Posisi komponen: x, y, lebar, tinggi
-    private static final Rectangle GARIS_1 = new Rectangle(20, 250, 730, 2);
-    private static final Rectangle GARIS_2 = new Rectangle(20, 459, 730, 2);
-    private static final Rectangle LBL_INFO = new Rectangle(20, 638, 730, 25);
-    private static final Rectangle ERR_KERANJANG = new Rectangle(20, 590, 320, 10);
-    private static final Rectangle BTN_KEMBALI = new Rectangle(355, 600, 150, 30);
-    private static final Rectangle BTN_HAPUS = new Rectangle(520, 600, 120, 30);
-    private static final Rectangle BTN_BUAT = new Rectangle(650, 600, 100, 30);
+    private static final Rectangle GARIS_1 = new Rectangle(20, 262, 730, 2);
+    private static final Rectangle GARIS_2 = new Rectangle(20, 476, 730, 2);
+    private static final Rectangle LBL_INFO = new Rectangle(20, 657, 730, 25);
+    private static final Rectangle ERR_KERANJANG = new Rectangle(20, 609, 320, 10);
+    private static final Rectangle BTN_KEMBALI = new Rectangle(355, 619, 150, 30);
+    private static final Rectangle BTN_HAPUS = new Rectangle(520, 619, 120, 30);
+    private static final Rectangle BTN_BUAT = new Rectangle(650, 619, 100, 30);
 
     private final long idUser;
     private final transient Pesanan.Crud crud = new Pesanan.Crud();
@@ -61,6 +66,7 @@ public final class FormPemesanan extends JFrame {
     private final Runnable kembaliKeDashboard;
     private final JLabel errKeranjang = Bantu.labelError();
 
+    // Konstruktor private → hanya bisa dibuat lewat metode factory buat() di bawah
     private FormPemesanan(long idUser, String namaUser, int idProduk, Runnable kembaliKeDashboard) {
         super("Form Pemesanan - SIPREI");
         this.idUser = idUser;
@@ -71,6 +77,7 @@ public final class FormPemesanan extends JFrame {
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
 
+        // Bangun tiga bagian form: produk+ukuran, pengiriman, keranjang
         Container layar = getContentPane();
         isianProduk = new IsianProduk(layar);
         isianPengiriman = new IsianPengiriman(layar, namaUser, this::tambahKeKeranjang);
@@ -88,6 +95,7 @@ public final class FormPemesanan extends JFrame {
         Bantu.tombol(layar, "Checkout", BTN_BUAT).addActionListener(event -> buatPesanan());
         RoseTheme.apply(layar);
 
+        // Ambil semua produk dari database saat form dibuka
         try {
             isianProduk.isiProduk(new Produk().getAllForPemesanan(), idProduk);
         } catch (SQLException exception) {
@@ -101,8 +109,10 @@ public final class FormPemesanan extends JFrame {
         return new FormPemesanan(idLogin, namaLogin, 0, kembaliKeDashboard);
     }
 
+    // Dipanggil saat tombol "Checkout" diklik
     private void buatPesanan() {
         try {
+            // Validasi: keranjang tidak boleh kosong
             List<Pesanan.Item> itemTerpilih = keranjang.getItemTerpilih();
             if (itemTerpilih.isEmpty()) {
                 errKeranjang.setText("Pilih minimal satu item di keranjang.");
@@ -110,14 +120,22 @@ public final class FormPemesanan extends JFrame {
             }
             errKeranjang.setText(" ");
             List<Integer> barisTerpilih = keranjang.getBarisTerpilih();
+
+            // Baca data pengiriman dari form → buat objek Pesanan
             Pesanan pesanan = isianPengiriman.baca(idUser);
+
+            // Masukkan semua item yang dicentang ke dalam objek pesanan
             for (Pesanan.Item item : itemTerpilih) {
                 pesanan.addItem(item);
             }
+
+            // Simpan ke database dalam satu transaksi; dapat nomor invoice
             String invoice = crud.simpan(pesanan);
             JOptionPane.showMessageDialog(this, "Pesanan " + invoice + " berhasil dibuat.\n"
                     + "Status: menunggu verifikasi admin.\n"
                     + "Total tagihan akan muncul di Pesanan Saya setelah diverifikasi.");
+
+            // Hapus item yang sudah di-checkout dari tampilan keranjang
             keranjang.hapusBaris(barisTerpilih);
         } catch (IllegalArgumentException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage());
@@ -126,10 +144,18 @@ public final class FormPemesanan extends JFrame {
         }
     }
 
+    // Dipanggil saat tombol "Tambah ke Keranjang" diklik
     private void tambahKeKeranjang() {
         try {
+            // Baca & validasi isian produk → hasilkan objek Item
             Pesanan.Item item = isianProduk.baca();
-            keranjang.tambah(isianProduk.namaProdukTerpilih(), isianProduk.hargaProdukTerpilih(), item);
+            // Tambahkan item ke tabel keranjang di layar
+            keranjang.tambah(
+                isianProduk.namaProdukTerpilih(),
+                isianProduk.hargaProdukTerpilih(),       // harga variasi (sprei/bed cover/paket)
+                isianProduk.hargaSetSarungTerpilih(),    // harga_set_sarung dari database produk
+                item
+            );
         } catch (IllegalArgumentException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage());
         }
@@ -143,6 +169,8 @@ public final class FormPemesanan extends JFrame {
 
     /** Bagian 1: produk, ukuran (standar atau custom), jumlah, tambahan sarung, dan catatan. */
     private static final class IsianProduk {
+        // Batas karakter untuk catatan pesanan per item
+        private static final int MAX_CATATAN_ITEM = 200; // catatan per produk: maks 200 karakter
         private static final Rectangle JUDUL = new Rectangle(20, 15, 300, 25);
         private static final Rectangle LBL_PRODUK = new Rectangle(20, 50, 120, 25);
         private static final Rectangle CMB_PRODUK = new Rectangle(140, 50, 330, 25);
@@ -171,6 +199,7 @@ public final class FormPemesanan extends JFrame {
         private static final Rectangle ERR_TINGGI = new Rectangle(520, 180, 120, 10);
         private static final Rectangle ERR_JUMLAH = new Rectangle(140, 215, 90, 10);
         private static final Rectangle ERR_SARBAN = new Rectangle(330, 215, 80, 10);
+        private static final Rectangle ERR_CATATAN = new Rectangle(140, 250, 610, 10);
 
         private final List<Produk> daftarProduk = new ArrayList<>();
         private final JComboBox<String> cmbProduk = new JComboBox<>();
@@ -190,6 +219,7 @@ public final class FormPemesanan extends JFrame {
         private final JLabel errTinggi = Bantu.labelError();
         private final JLabel errJumlah = Bantu.labelError();
         private final JLabel errSarban = Bantu.labelError();
+        private final JLabel errCatatan = Bantu.labelError();
         private boolean validasiAktif;
 
         IsianProduk(Container layar) {
@@ -222,6 +252,7 @@ public final class FormPemesanan extends JFrame {
             Bantu.pasang(layar, errTinggi, ERR_TINGGI);
             Bantu.pasang(layar, errJumlah, ERR_JUMLAH);
             Bantu.pasang(layar, errSarban, ERR_SARBAN);
+            Bantu.pasang(layar, errCatatan, ERR_CATATAN);
             txtSargul.setEditable(false);
             Bantu.angkaSaja(txtPanjang);
             Bantu.angkaSaja(txtLebar);
@@ -244,6 +275,7 @@ public final class FormPemesanan extends JFrame {
             txtTinggi.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
             txtJumlah.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
             txtSarban.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
+            txtCatatan.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasi));
             kosongkan();
         }
 
@@ -265,10 +297,20 @@ public final class FormPemesanan extends JFrame {
             aturUkuran();
         }
 
-        /** Membaca isian menjadi item pesanan; melempar IllegalArgumentException jika tidak valid. */
+        /**
+         * Membaca isian form → membuat objek Item siap masuk keranjang.
+         * Melempar IllegalArgumentException jika ada isian yang tidak valid.
+         */
         Pesanan.Item baca() {
+            // Aktifkan tampilan pesan error di layar
             validasiAktif = true;
             perbaruiValidasi();
+            if (txtCatatan.getText().length() > MAX_CATATAN_ITEM) {
+                throw new IllegalArgumentException("Catatan pesanan maksimal "
+                        + MAX_CATATAN_ITEM + " karakter.");
+            }
+
+            // Validasi: produk dan ukuran wajib dipilih
             Produk produk = produkTerpilih();
             if (produk == null) {
                 throw new IllegalArgumentException("Pilih produk yang dipesan.");
@@ -277,17 +319,24 @@ public final class FormPemesanan extends JFrame {
             if (pilihan == null) {
                 throw new IllegalArgumentException("Pilih ukuran.");
             }
+
+            // Validasi: jumlah minimal 1, set tambahan boleh 0
             Pesanan.TipeUkuran tipe = pilihan.getTipe();
             if (!validAngka(txtJumlah, 1) || !validTambahan(txtSarban)) {
                 throw new IllegalArgumentException("Periksa kembali jumlah dan set tambahan.");
             }
             int jumlah = Bantu.angka(txtJumlah, "Jumlah", 1);
+
+            // Buat objek Item dengan id produk, tipe ukuran, dan jumlah
             Pesanan.Item item = new Pesanan.Item(produk.getIdProduk(), tipe, jumlah);
+
             if (tipe == Pesanan.TipeUkuran.STANDAR) {
+                // Ukuran STANDAR: diambil langsung dari data variasi produk di database
                 Produk.Variasi variasi = pilihan.getVariasi();
                 item.setUkuran(variasi.getPanjangKasur(), variasi.getLebarKasur(),
                         Bantu.sprei(produk, pilihan) ? Bantu.bulatAtauNull(produk.getTinggiKaret()) : null);
             } else {
+                // Ukuran CUSTOM: diketik pelanggan; tinggi karet hanya untuk sprei
                 if (!validAngka(txtPanjang, 1) || !validAngka(txtLebar, 1)
                         || (Bantu.sprei(produk, pilihan) && !validAngka(txtTinggi, 1))) {
                     throw new IllegalArgumentException("Ukuran custom harus diisi dengan angka minimal 1.");
@@ -295,6 +344,8 @@ public final class FormPemesanan extends JFrame {
                 item.setUkuran(Bantu.angka(txtPanjang, "Panjang", 1), Bantu.angka(txtLebar, "Lebar", 1),
                         tinggiCustom(produk));
             }
+
+            // Simpan snapshot ukuran sarung bantal & guling dari produk ke item
             item.setUkuranSarung(produk.getPanjangSarungBantal(), produk.getLebarSarungBantal(),
                     produk.getPanjangSarungGuling(), produk.getLebarSarungGuling());
             item.setJumlahSetTambahan(Bantu.angkaOpsional(txtSarban, "Set tambahan"));
@@ -317,29 +368,60 @@ public final class FormPemesanan extends JFrame {
             return index == -1 ? null : daftarProduk.get(index);
         }
 
+        /**
+         * Validasi real-time: dipanggil setiap kali isian berubah.
+         * Pesan error muncul langsung di bawah field (JLabel merah kecil).
+         *
+         * RINGKASAN ATURAN VALIDASI:
+         * ┌─────────────────┬─────────────────────────────────────────┐
+         * │ Field           │ Aturan                                  │
+         * ├─────────────────┼─────────────────────────────────────────┤
+         * │ Produk          │ Wajib dipilih dari ComboBox             │
+         * │ Ukuran          │ Wajib dipilih dari ComboBox             │
+         * │ Jumlah          │ Angka bulat, minimal 1 (wajib)          │
+         * │ Set tambahan    │ Angka bulat, minimal 0 (opsional)       │
+         * │ Panjang (custom)│ Angka bulat, minimal 1 cm (wajib)      │
+         * │ Lebar (custom)  │ Angka bulat, minimal 1 cm (wajib)      │
+         * │ Tinggi (custom) │ Angka bulat, minimal 1 cm (wajib sprei)│
+         * └─────────────────┴─────────────────────────────────────────┘
+         * Kolom panjang/lebar/tinggi HANYA divalidasi jika pilihan = CUSTOM.
+         */
         private void perbaruiValidasi() {
             PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
             boolean custom = pilihan != null && pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM;
+
+            // Validasi pilihan dropdown: wajib ada item yang dipilih
             errProduk.setText(validasiAktif && produkTerpilih() == null ? "Pilih produk." : " ");
             errUkuran.setText(validasiAktif && pilihan == null ? "Pilih ukuran." : " ");
+            boolean catatanTerlaluPanjang = txtCatatan.getText().length() > MAX_CATATAN_ITEM;
+            errCatatan.setText(catatanTerlaluPanjang
+                    ? "Catatan pesanan maksimal " + MAX_CATATAN_ITEM + " karakter." : " ");
+
+            // Validasi jumlah: angka bulat >= 1 (wajib)
             setValidasiAngka(errJumlah, txtJumlah, 1, "Jumlah minimal 1.", true);
+            // Validasi set tambahan sarung: angka >= 0 (opsional, boleh kosong)
             setValidasiAngka(errSarban, txtSarban, 0, "Isi angka 0 atau lebih.", false);
+
             if (custom) {
+                // Ukuran CUSTOM → field panjang & lebar wajib diisi
                 setValidasiAngka(errPanjang, txtPanjang, 1, "Panjang minimal 1.", true);
                 setValidasiAngka(errLebar, txtLebar, 1, "Lebar minimal 1.", true);
                 if (Bantu.sprei(produkTerpilih(), pilihan)) {
+                    // Tinggi karet hanya wajib untuk produk yang mengandung SPREI
                     setValidasiAngka(errTinggi, txtTinggi, 1, "Tinggi minimal 1.", true);
                 } else {
-                    errTinggi.setText(" ");
+                    errTinggi.setText(" "); // bed cover tidak perlu tinggi karet
                 }
             } else {
+                // Ukuran STANDAR → field custom tidak perlu divalidasi
                 errPanjang.setText(" ");
                 errLebar.setText(" ");
                 errTinggi.setText(" ");
             }
         }
 
-        private void setValidasiAngka(JLabel error, JTextField input, int minimal, String message, boolean wajib) {
+        // Periksa satu field angka: tampilkan pesan jika kosong (dan wajib) atau nilai < minimal
+        private void setValidasiAngka(JLabel error, JTextField input, int minimal,String message, boolean wajib) {
             String value = input.getText().trim();
             if (value.isEmpty()) {
                 error.setText(validasiAktif && wajib ? message : " ");
@@ -348,14 +430,16 @@ public final class FormPemesanan extends JFrame {
             error.setText(validAngka(input, minimal) ? " " : message);
         }
 
+        // Kembalikan true jika isi field adalah angka bulat >= minimal
         private boolean validAngka(JTextField input, int minimal) {
             try {
                 return Integer.parseInt(input.getText().trim()) >= minimal;
             } catch (NumberFormatException exception) {
-                return false;
+                return false; // bukan angka → tidak valid
             }
         }
 
+        // Set tambahan: valid jika kosong (dianggap 0) atau angka >= 0
         private boolean validTambahan(JTextField input) {
             return input.getText().trim().isEmpty() || validAngka(input, 0);
         }
@@ -365,6 +449,7 @@ public final class FormPemesanan extends JFrame {
             return produk == null ? "" : produk.getNamaProduk();
         }
 
+        // Harga variasi yang dipilih (SPREI/BED_COVER/PAKET) — untuk kolom "Harga variasi"
         BigDecimal hargaProdukTerpilih() {
             Produk produk = produkTerpilih();
             PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
@@ -372,6 +457,12 @@ public final class FormPemesanan extends JFrame {
                 return pilihan.getVariasi().getHarga();
             }
             return produk == null ? BigDecimal.ZERO : produk.getHargaDasar();
+        }
+
+        // Harga set sarung bantal & guling dari produk (kolom harga_set_sarung di database)
+        BigDecimal hargaSetSarungTerpilih() {
+            Produk produk = produkTerpilih();
+            return produk == null ? null : produk.getHargaDasar();
         }
 
         private Integer tinggiCustom(Produk produk) {
@@ -384,14 +475,14 @@ public final class FormPemesanan extends JFrame {
 
         /** Bagian 3: daftar item yang akan disimpan bersama dalam satu pesanan. */
         private static final class Keranjang {
-            private static final Rectangle JUDUL = new Rectangle(20, 460, 300, 25);
-            private static final Rectangle PILIH_SEMUA = new Rectangle(590, 460, 160, 25);
-            private static final Rectangle TABEL = new Rectangle(20, 490, 730, 100);
+            private static final Rectangle JUDUL = new Rectangle(20, 479, 300, 25);
+            private static final Rectangle PILIH_SEMUA = new Rectangle(590, 479, 160, 25);
+            private static final Rectangle TABEL = new Rectangle(20, 509, 730, 100);
 
             private final List<Pesanan.Item> items = new ArrayList<>();
             private final DefaultTableModel model = new DefaultTableModel(
                     new Object[] {"Produk", "Harga variasi", "Ukuran", "Jumlah", "Set tambahan",
-                        "Ukuran sarung", "Catatan"}, 0) {
+                        "Harga set sarung", "Total harga", "Catatan"}, 0) {
                 private static final long serialVersionUID = 1L;
 
                 @Override
@@ -427,13 +518,20 @@ public final class FormPemesanan extends JFrame {
                         pilihSemua.setSelected(semuaTerpilih);
                     }
                 });
-                int[] lebarKolom = {120, 110, 160, 50, 90, 150, 150};
+                // Produk | Harga variasi | Ukuran | Jumlah | Set tambahan | Harga set sarung | Total harga | Catatan
+                int[] lebarKolom = {120, 110, 160, 50, 90, 130, 160, 130};
                 for (int kolom = 0; kolom < lebarKolom.length; kolom++) {
                     tabel.getColumnModel().getColumn(kolom).setPreferredWidth(lebarKolom[kolom]);
                 }
             }
 
-            void tambah(String namaProduk, BigDecimal hargaDasar, Pesanan.Item item) {
+            /**
+             * Menambah satu baris ke tabel keranjang.
+             * @param hargaVariasi  harga variasi produk (SPREI/BED_COVER/PAKET) dari database
+             * @param hargaSetSarung harga_set_sarung dari tabel produk (sarung bantal + guling)
+             */
+            void tambah(String namaProduk, BigDecimal hargaVariasi, BigDecimal hargaSetSarung,
+                    Pesanan.Item item) {
                 items.add(item);
                 String ukuran = item.getPanjang() + " x " + item.getLebar();
                 if (item.getTinggi() != null) {
@@ -441,24 +539,20 @@ public final class FormPemesanan extends JFrame {
                 }
                 ukuran += " cm (" + item.getTipe() + ")";
                 boolean custom = item.getTipe() == Pesanan.TipeUkuran.CUSTOM;
-                String harga = custom ? "Ditentukan admin"
-                        : NumberFormat.getCurrencyInstance(Bantu.LOCALE_ID).format(hargaDasar);
-                model.addRow(new Object[] {namaProduk, harga, ukuran, item.getJumlah(),
-                    item.getJumlahSetTambahan(), infoUkuranSarung(item), item.getCatatan()});
-                perbaruiJudul();
-            }
+                NumberFormat fmt = NumberFormat.getCurrencyInstance(Bantu.LOCALE_ID);
 
-            private String infoUkuranSarung(Pesanan.Item item) {
-                List<String> ukuran = new ArrayList<>();
-                if (item.getPanjangSarungBantal() != null && item.getLebarSarungBantal() != null) {
-                    ukuran.add("Bantal " + item.getPanjangSarungBantal() + " x "
-                            + item.getLebarSarungBantal());
-                }
-                if (item.getPanjangSarungGuling() != null && item.getLebarSarungGuling() != null) {
-                    ukuran.add("Guling " + item.getPanjangSarungGuling() + " x "
-                            + item.getLebarSarungGuling());
-                }
-                return String.join(", ", ukuran);
+                // Harga variasi: custom → tunggu admin; standar → tampilkan angka
+                String harga = custom ? "Ditentukan admin" : fmt.format(hargaVariasi);
+
+                // Harga set sarung: tampilkan dari produk jika ada, jika null → tidak ada sarung
+                String hargaSarung = hargaSetSarung != null ? fmt.format(hargaSetSarung) : "-";
+
+                // Total harga selalu "Belum ditetapkan admin" karena admin yang menentukan final
+                String totalHarga = "Belum ditetapkan admin";
+
+                model.addRow(new Object[] {namaProduk, harga, ukuran, item.getJumlah(),
+                    item.getJumlahSetTambahan(), hargaSarung, totalHarga, item.getCatatan()});
+                perbaruiJudul();
             }
 
             List<Pesanan.Item> getItemTerpilih() {
@@ -500,18 +594,26 @@ public final class FormPemesanan extends JFrame {
             }
         }
 
+        // Mengatur tampilan field ukuran sesuai pilihan STANDAR atau CUSTOM
         private void aturUkuran() {
             Produk produk = produkTerpilih();
             PilihanUkuran pilihan = (PilihanUkuran) cmbUkuran.getSelectedItem();
             boolean custom = pilihan != null && pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM;
+
+            // STANDAR: field read-only (diisi otomatis dari variasi produk)
+            // CUSTOM:  field bisa diedit (pelanggan ketik sendiri)
             txtPanjang.setEditable(custom);
             txtLebar.setEditable(custom);
+            // Tinggi karet hanya relevan untuk sprei (STANDAR/CUSTOM sama-sama dicek)
             txtTinggi.setEditable(custom && Bantu.sprei(produk, pilihan));
-            txtHarga.setText(Bantu.infoHarga(produk, pilihan));
-            txtSargul.setText(infoUkuranSarung(produk));
+
+            txtHarga.setText(Bantu.infoHarga(produk, pilihan)); // tampilkan harga variasi
+            txtSargul.setText(infoUkuranSarung(produk));        // info sarung bantal & guling
+
             if (!custom) {
-                isiUkuranStandar(pilihan);
+                isiUkuranStandar(pilihan); // isi panjang/lebar/tinggi dari data variasi
             } else {
+                // Custom: kosongkan supaya pelanggan mengisi dari nol
                 txtPanjang.setText("");
                 txtLebar.setText("");
                 txtTinggi.setText("");
@@ -521,10 +623,13 @@ public final class FormPemesanan extends JFrame {
         private void isiPilihanUkuran(Produk produk) {
             cmbUkuran.removeAllItems();
             if (produk != null) {
+                // Tambahkan pilihan ukuran standar dari variasi produk (dari database)
                 for (Produk.Variasi variasi : produk.getVariasi()) {
                     cmbUkuran.addItem(new PilihanUkuran(variasi));
                 }
-                cmbUkuran.addItem(PilihanUkuran.custom());
+                // Selalu tampilkan kedua opsi custom agar pelanggan bisa pesan ukuran bebas
+                cmbUkuran.addItem(PilihanUkuran.customSprei());     // Custom Sprei (butuh tinggi karet)
+                cmbUkuran.addItem(PilihanUkuran.customBedCover());  // Custom Bed Cover (tanpa tinggi karet)
                 cmbUkuran.setSelectedIndex(0);
             }
         }
@@ -562,18 +667,26 @@ public final class FormPemesanan extends JFrame {
         private static final class PilihanUkuran {
             private final Pesanan.TipeUkuran tipe;
             private final Produk.Variasi variasi;
+            private final String labelCustom; // null jika bukan pilihan custom
 
-            private PilihanUkuran(Pesanan.TipeUkuran tipe, Produk.Variasi variasi) {
+            private PilihanUkuran(Pesanan.TipeUkuran tipe, Produk.Variasi variasi, String labelCustom) {
                 this.tipe = tipe;
                 this.variasi = variasi;
+                this.labelCustom = labelCustom;
             }
 
             PilihanUkuran(Produk.Variasi variasi) {
-                this(Pesanan.TipeUkuran.STANDAR, variasi);
+                this(Pesanan.TipeUkuran.STANDAR, variasi, null);
             }
 
-            static PilihanUkuran custom() {
-                return new PilihanUkuran(Pesanan.TipeUkuran.CUSTOM, null);
+            // Custom Sprei: tinggi karet wajib diisi
+            static PilihanUkuran customSprei() {
+                return new PilihanUkuran(Pesanan.TipeUkuran.CUSTOM, null, "Custom Sprei");
+            }
+
+            // Custom Bed Cover: tanpa tinggi karet
+            static PilihanUkuran customBedCover() {
+                return new PilihanUkuran(Pesanan.TipeUkuran.CUSTOM, null, "Custom Bed Cover");
             }
 
             Pesanan.TipeUkuran getTipe() {
@@ -584,8 +697,21 @@ public final class FormPemesanan extends JFrame {
                 return variasi;
             }
 
+            /** True jika ini pilihan Custom Sprei (memerlukan tinggi karet). */
+            boolean adalahCustomSprei() {
+                return "Custom Sprei".equals(labelCustom);
+            }
+
+            /** True jika ini pilihan Custom Bed Cover (tanpa tinggi karet). */
+            boolean adalahCustomBedCover() {
+                return "Custom Bed Cover".equals(labelCustom);
+            }
+
             @Override
             public String toString() {
+                if (labelCustom != null) {
+                    return labelCustom; // "Custom Sprei" atau "Custom Bed Cover"
+                }
                 if (variasi == null) {
                     return "Custom";
                 }
@@ -607,22 +733,28 @@ public final class FormPemesanan extends JFrame {
 
     /** Bagian 2: pemesan (user yang login), alamat, catatan alamat, dan metode pengiriman. */
     private static final class IsianPengiriman {
-        private static final Rectangle JUDUL = new Rectangle(20, 260, 300, 25);
-        private static final Rectangle LBL_PEMESAN = new Rectangle(20, 295, 120, 25);
-        private static final Rectangle TXT_PEMESAN = new Rectangle(140, 295, 250, 25);
-        private static final Rectangle LBL_ALAMAT = new Rectangle(20, 330, 120, 25);
-        private static final Rectangle TXT_ALAMAT = new Rectangle(140, 330, 610, 55);
-        private static final Rectangle LBL_CATATAN = new Rectangle(20, 395, 120, 25);
-        private static final Rectangle TXT_CATATAN = new Rectangle(140, 395, 610, 25);
-        private static final Rectangle LBL_METODE = new Rectangle(20, 430, 120, 25);
-        private static final Rectangle CMB_METODE = new Rectangle(140, 430, 200, 25);
-        private static final Rectangle ERR_ALAMAT = new Rectangle(140, 385, 610, 10);
-        private static final Rectangle BTN_TAMBAH_KERANJANG = new Rectangle(570, 430, 170, 28);
+        private static final Rectangle JUDUL = new Rectangle(20, 272, 300, 25);
+        private static final Rectangle LBL_PEMESAN = new Rectangle(20, 307, 120, 25);
+        private static final Rectangle TXT_PEMESAN = new Rectangle(140, 307, 250, 25);
+        private static final Rectangle LBL_ALAMAT = new Rectangle(20, 342, 120, 25);
+        private static final Rectangle TXT_ALAMAT = new Rectangle(140, 342, 610, 55);
+        private static final Rectangle LBL_CATATAN = new Rectangle(20, 412, 120, 25);
+        private static final Rectangle TXT_CATATAN = new Rectangle(140, 412, 610, 25);
+        private static final Rectangle LBL_METODE = new Rectangle(20, 447, 120, 25);
+        private static final Rectangle CMB_METODE = new Rectangle(140, 447, 200, 25);
+        private static final Rectangle ERR_ALAMAT = new Rectangle(140, 397, 610, 10);
+        private static final Rectangle ERR_CATATAN = new Rectangle(140, 437, 610, 10);
+        private static final Rectangle BTN_TAMBAH_KERANJANG = new Rectangle(570, 447, 170, 28);
 
+        // Batas karakter untuk field teks bebas
+        private static final int MAX_ALAMAT = 500;    // alamat pengiriman: maks 500 karakter
+        private static final int MAX_CATATAN = 200;   // catatan alamat: maks 200 karakter
+      
         private final JTextArea txtAlamat = new JTextArea();
         private final JTextField txtCatatanAlamat = new JTextField();
         private final JComboBox<Pesanan.Metode> cmbMetode = new JComboBox<>(Pesanan.Metode.values());
         private final JLabel errAlamat = Bantu.labelError();
+        private final JLabel errCatatanAlamat = Bantu.labelError();
         private boolean validasiAlamatAktif;
 
         IsianPengiriman(Container layar, String namaUser, Runnable aksiTambahKeranjang) {
@@ -637,21 +769,41 @@ public final class FormPemesanan extends JFrame {
             Bantu.pasang(layar, errAlamat, ERR_ALAMAT);
             Bantu.pasang(layar, new JLabel("Catatan alamat"), LBL_CATATAN);
             Bantu.pasang(layar, txtCatatanAlamat, TXT_CATATAN);
+            Bantu.pasang(layar, errCatatanAlamat, ERR_CATATAN);
             Bantu.pasang(layar, new JLabel("Pengiriman *"), LBL_METODE);
             Bantu.pasang(layar, cmbMetode, CMB_METODE);
             Bantu.tombol(layar, "Tambah ke Keranjang", BTN_TAMBAH_KERANJANG)
                     .addActionListener(event -> aksiTambahKeranjang.run());
-            txtAlamat.getDocument().addDocumentListener(Bantu.documentListener(this::perbaruiValidasiAlamat));
+            txtAlamat.getDocument().addDocumentListener(Bantu.documentListener(() -> {
+                validasiAlamatAktif = true;
+                perbaruiValidasiAlamat();
+            }));
+            txtCatatanAlamat.getDocument().addDocumentListener(
+                    Bantu.documentListener(this::perbaruiValidasiAlamat));
         }
 
-        /** Membaca data pengiriman menjadi pesanan; melempar IllegalArgumentException jika alamat kosong. */
+        /**
+         * Membaca data pengiriman menjadi objek Pesanan.
+         *
+         * VALIDASI FIELD TEKS BEBAS:
+         *   alamat_pengiriman → wajib, maks 500 karakter
+         *   catatan_alamat    → opsional, maks 200 karakter
+         *   metode_pengiriman → wajib pilih dari ComboBox (default: item pertama)
+         */
         Pesanan baca(long idPemesan) {
-            String alamat = Bantu.opsional(txtAlamat.getText());
+            String alamat = Bantu.opsional(txtAlamat.getText()); // null jika kosong/spasi
             validasiAlamatAktif = true;
             perbaruiValidasiAlamat();
             if (alamat == null) {
                 throw new IllegalArgumentException("Alamat lengkap wajib diisi.");
             }
+            if (txtAlamat.getText().length() > MAX_ALAMAT) {
+                throw new IllegalArgumentException("Alamat maksimal " + MAX_ALAMAT + " karakter.");
+            }
+            if (txtCatatanAlamat.getText().length() > MAX_CATATAN) {
+                throw new IllegalArgumentException("Catatan alamat maksimal " + MAX_CATATAN + " karakter.");
+            }
+            // Buat objek Pesanan dan isi data pengiriman
             Pesanan pesanan = new Pesanan();
             pesanan.setIdUser(idPemesan);
             pesanan.setAlamat(alamat);
@@ -661,8 +813,19 @@ public final class FormPemesanan extends JFrame {
         }
 
         private void perbaruiValidasiAlamat() {
-            boolean kosong = Bantu.opsional(txtAlamat.getText()) == null;
-            errAlamat.setText(kosong && validasiAlamatAktif ? "Alamat lengkap wajib diisi." : " ");
+            String isi = txtAlamat.getText();
+            boolean kosong = Bantu.opsional(isi) == null;
+            boolean terlalupanjang = isi.length() > MAX_ALAMAT;
+            if (terlalupanjang) {
+                errAlamat.setText("Alamat maksimal " + MAX_ALAMAT + " karakter.");
+            } else if (kosong && validasiAlamatAktif) {
+                errAlamat.setText("Alamat lengkap wajib diisi.");
+            } else {
+                errAlamat.setText(" ");
+            }
+            boolean catatanTerlaluPanjang = txtCatatanAlamat.getText().length() > MAX_CATATAN;
+            errCatatanAlamat.setText(catatanTerlaluPanjang
+                    ? "Catatan alamat maksimal " + MAX_CATATAN + " karakter." : " ");
         }
     }
 
@@ -781,11 +944,24 @@ public final class FormPemesanan extends JFrame {
             return nilai == null ? "" : String.valueOf(nilai.intValue());
         }
 
-        /** True jika variasi yang dipilih mencakup sprei, sehingga tinggi karet diperlukan. */
+        /**
+         * True jika pilihan mencakup sprei, sehingga field tinggi karet harus ditampilkan.
+         * - Variasi STANDAR: cek jenis_variasi (SPREI atau PAKET)
+         * - Pilihan CUSTOM: cek label (Custom Sprei = butuh tinggi, Custom Bed Cover = tidak)
+         */
         static boolean sprei(Produk produk, IsianProduk.PilihanUkuran pilihan) {
             if (pilihan != null && pilihan.getVariasi() != null) {
+                // Standar: cek jenis variasi dari database
                 String jenis = pilihan.getVariasi().getJenis();
                 return "SPREI".equals(jenis) || "PAKET".equals(jenis);
+            }
+            if (pilihan != null && pilihan.getTipe() == Pesanan.TipeUkuran.CUSTOM) {
+                // Custom: "Custom Sprei" butuh tinggi karet, "Custom Bed Cover" tidak
+                if (pilihan.adalahCustomBedCover()) {
+                    return false;
+                }
+                // Custom Sprei atau custom umum → butuh tinggi karet
+                return true;
             }
             return produk != null && ("SPREI".equals(produk.getKategori())
                     || "SPREI_BED_COVER".equals(produk.getKategori()));
