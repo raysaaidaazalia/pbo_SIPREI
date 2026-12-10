@@ -183,6 +183,10 @@ public final class FormPemesanan extends JFrame {
     private static final class IsianProduk {
         // Batas karakter untuk catatan pesanan per item
         private static final int MAX_CATATAN_ITEM = 200; // catatan per produk: maks 200 karakter
+        // private static final int MAX_JUMLAH  = 100;
+        private static final int MAX_PANJANG = 300;
+        private static final int MAX_LEBAR   = 300;
+        private static final int MAX_TINGGI  = 50;
         private static final Rectangle JUDUL = new Rectangle(20, 15, 300, 25);
         private static final Rectangle LBL_PRODUK = new Rectangle(20, 50, 120, 25);
         private static final Rectangle CMB_PRODUK = new Rectangle(140, 50, 330, 25);
@@ -279,10 +283,10 @@ public final class FormPemesanan extends JFrame {
             Bantu.pasang(layar, errSarban, ERR_SARBAN);
             Bantu.pasang(layar, errCatatan, ERR_CATATAN);
             txtSargul.setEditable(false);
-            Bantu.angkaSaja(txtPanjang);
-            Bantu.angkaSaja(txtLebar);
-            Bantu.angkaSaja(txtTinggi);
-            Bantu.angkaSaja(txtJumlah);
+            Bantu.angkaSajaMaks(txtPanjang, MAX_PANJANG);
+            Bantu.angkaSajaMaks(txtLebar,   MAX_LEBAR);
+            Bantu.angkaSajaMaks(txtTinggi,  MAX_TINGGI);
+            // Bantu.angkaSajaMaks(txtJumlah, MAX_JUMLAH);
             Bantu.angkaSaja(txtSarban);
 
             // Standar: ukuran diambil dari variasi produk. Custom: ukuran diketik pelanggan.
@@ -349,7 +353,9 @@ public final class FormPemesanan extends JFrame {
             // Validasi: jumlah minimal 1, set tambahan boleh 0
             Pesanan.TipeUkuran tipe = pilihan.getTipe();
             if (!validAngka(txtJumlah, 1) || !validTambahan(txtSarban)) {
-                throw new IllegalArgumentException("Periksa kembali jumlah dan set tambahan.");
+                // ,MAX_JUMLAH
+                throw new IllegalArgumentException("Jumlah minimal 1");
+                // MAX_JUMLAH
             }
             int jumlah = Bantu.angka(txtJumlah, "Jumlah", 1);
 
@@ -363,8 +369,8 @@ public final class FormPemesanan extends JFrame {
                         Bantu.sprei(produk, pilihan) ? Bantu.bulatAtauNull(produk.getTinggiKaret()) : null);
             } else {
                 // Ukuran CUSTOM: diketik pelanggan; tinggi karet hanya untuk sprei
-                if (!validAngka(txtPanjang, 1) || !validAngka(txtLebar, 1)
-                        || (Bantu.sprei(produk, pilihan) && !validAngka(txtTinggi, 1))) {
+                if (!validAngka(txtPanjang, 1, MAX_PANJANG) || !validAngka(txtLebar, 1, MAX_LEBAR)
+                        || (Bantu.sprei(produk, pilihan) && !validAngka(txtTinggi, 1, MAX_TINGGI))) {
                     throw new IllegalArgumentException("Ukuran custom harus diisi dengan angka minimal 1.");
                 }
                 item.setUkuran(Bantu.angka(txtPanjang, "Panjang", 1), Bantu.angka(txtLebar, "Lebar", 1),
@@ -489,17 +495,18 @@ public final class FormPemesanan extends JFrame {
                     ? "Catatan pesanan maksimal " + MAX_CATATAN_ITEM + " karakter." : " ");
 
             // Validasi jumlah: angka bulat >= 1 (wajib)
-            setValidasiAngka(errJumlah, txtJumlah, 1, "Jumlah minimal 1.", true);
+            setValidasiAngka(errJumlah, txtJumlah, 1, "Jumlah minimal 1", true);
+            // MAX_JUMLAH, MAX_JUMLAH
             // Validasi set tambahan sarung: angka >= 0 (opsional, boleh kosong)
             setValidasiAngka(errSarban, txtSarban, 0, "Isi angka 0 atau lebih.", false);
 
             if (custom) {
                 // Ukuran CUSTOM → field panjang & lebar wajib diisi
-                setValidasiAngka(errPanjang, txtPanjang, 1, "Panjang minimal 1.", true);
-                setValidasiAngka(errLebar, txtLebar, 1, "Lebar minimal 1.", true);
+                setValidasiAngka(errPanjang, txtPanjang, 1, MAX_PANJANG, "Panjang 1–" + MAX_PANJANG + " cm.", true);
+                setValidasiAngka(errLebar,   txtLebar,   1, MAX_LEBAR,   "Lebar 1–"   + MAX_LEBAR   + " cm.", true);
                 if (Bantu.sprei(produkTerpilih(), pilihan)) {
                     // Tinggi karet hanya wajib untuk produk yang mengandung SPREI
-                    setValidasiAngka(errTinggi, txtTinggi, 1, "Tinggi minimal 1.", true);
+                    setValidasiAngka(errTinggi, txtTinggi, 1, MAX_TINGGI, "Tinggi 1–" + MAX_TINGGI + " cm.", true);
                 } else {
                     errTinggi.setText(" "); // bed cover tidak perlu tinggi karet
                 }
@@ -511,22 +518,29 @@ public final class FormPemesanan extends JFrame {
             }
         }
 
-        // Periksa satu field angka: tampilkan pesan jika kosong (dan wajib) atau nilai < minimal
-        private void setValidasiAngka(JLabel error, JTextField input, int minimal,String message, boolean wajib) {
+        private void setValidasiAngka(JLabel error, JTextField input, int minimal, String message, boolean wajib) {
+            setValidasiAngka(error, input, minimal, Integer.MAX_VALUE, message, wajib);
+        }
+
+        private void setValidasiAngka(JLabel error, JTextField input, int minimal, int maksimal, String message, boolean wajib) {
             String value = input.getText().trim();
             if (value.isEmpty()) {
                 error.setText(validasiAktif && wajib ? message : " ");
                 return;
             }
-            error.setText(validAngka(input, minimal) ? " " : message);
+            error.setText(validAngka(input, minimal, maksimal) ? " " : message);
         }
 
-        // Kembalikan true jika isi field adalah angka bulat >= minimal
         private boolean validAngka(JTextField input, int minimal) {
+            return validAngka(input, minimal, Integer.MAX_VALUE);
+        }
+
+        private boolean validAngka(JTextField input, int minimal, int maksimal) {
             try {
-                return Integer.parseInt(input.getText().trim()) >= minimal;
+                int n = Integer.parseInt(input.getText().trim());
+                return n >= minimal && n <= maksimal;
             } catch (NumberFormatException exception) {
-                return false; // bukan angka → tidak valid
+                return false;
             }
         }
 
@@ -1032,6 +1046,38 @@ public final class FormPemesanan extends JFrame {
                         }
                     }
                     return true;
+                }
+            });
+        }
+
+        static void angkaSajaMaks(JTextField input, int maks) {
+            ((AbstractDocument) input.getDocument()).setDocumentFilter(new DocumentFilter() {
+                @Override
+                public void insertString(FilterBypass bypass, int offset, String text, AttributeSet attributes)
+                        throws BadLocationException {
+                    replace(bypass, offset, 0, text, attributes);
+                }
+                @Override
+                public void replace(FilterBypass bypass, int offset, int length, String text,
+                        AttributeSet attributes) throws BadLocationException {
+                    String tambah = text == null ? "" : text;
+                    String isiSekarang = bypass.getDocument().getText(0, bypass.getDocument().getLength());
+                    StringBuilder isiBaru = new StringBuilder(isiSekarang);
+                    isiBaru.replace(offset, offset + length, tambah);
+                    if (hanyaDigit(isiBaru) && nilaiTidakMelebihi(isiBaru.toString(), maks)) {
+                        super.replace(bypass, offset, length, tambah, attributes);
+                    }
+                }
+                private boolean hanyaDigit(CharSequence s) {
+                    for (int i = 0; i < s.length(); i++) {
+                        if (s.charAt(i) < '0' || s.charAt(i) > '9') return false;
+                    }
+                    return true;
+                }
+                private boolean nilaiTidakMelebihi(String s, int maks) {
+                    if (s.isEmpty()) return true;
+                    try { return Integer.parseInt(s) <= maks; }
+                    catch (NumberFormatException e) { return false; }
                 }
             });
         }
