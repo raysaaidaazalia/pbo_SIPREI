@@ -58,6 +58,19 @@ public final class FotoStorage {
         return null;
     }
 
+    /**
+     * Mengubah nilai kolom gambar_produk (supabase://bucket/file) menjadi URL HTTPS publik.
+     * Kembalikan null jika nilaiKolom kosong atau bukan format supabase://.
+     */
+    public static String urlPublik(String nilaiKolom) {
+        if (nilaiKolom == null || !nilaiKolom.startsWith("supabase://")) {
+            return null;
+        }
+        // supabase://bucket/nama-file → https://<host>/storage/v1/object/public/bucket/nama-file
+        String sisa = nilaiKolom.substring("supabase://".length());
+        return ALAMAT_BAWAAN + "/storage/v1/object/public/" + sisa;
+    }
+
     /** Mengunggah foto dan mengembalikan nilai untuk kolom gambar_produk. */
     public static String upload(File file) throws IOException {
         Properties konfigurasi = bacaKonfigurasi();

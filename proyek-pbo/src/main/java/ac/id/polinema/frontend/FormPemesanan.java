@@ -147,13 +147,22 @@ public final class FormPemesanan extends JFrame {
     // Dipanggil saat tombol "Tambah ke Keranjang" diklik
     private void tambahKeKeranjang() {
         try {
+            // Validasi: alamat wajib diisi sebelum boleh menambah item ke keranjang
+            String alamat = isianPengiriman.getAlamat();
+            if (alamat == null) {
+                isianPengiriman.tandaiAlamatWajib(); // tampilkan pesan error inline di bawah field
+                return;
+            }
             // Baca & validasi isian produk → hasilkan objek Item
             Pesanan.Item item = isianProduk.baca();
-            // Tambahkan item ke tabel keranjang di layar
+            // Tambahkan item ke tabel keranjang di layar beserta info alamat
             keranjang.tambah(
                 isianProduk.namaProdukTerpilih(),
-                isianProduk.hargaProdukTerpilih(),       // harga variasi (sprei/bed cover/paket)
-                isianProduk.hargaSetSarungTerpilih(),    // harga_set_sarung dari database produk
+                isianProduk.hargaProdukTerpilih(),
+                isianProduk.hargaSetSarungTerpilih(),
+                alamat,
+                isianPengiriman.getCatatanAlamat(),
+                isianPengiriman.getEkspedisi(),
                 item
             );
         } catch (IllegalArgumentException exception) {
@@ -192,6 +201,8 @@ public final class FormPemesanan extends JFrame {
         private static final Rectangle TXT_SARGUL = new Rectangle(520, 190, 230, 25);
         private static final Rectangle LBL_CATATAN = new Rectangle(20, 225, 120, 25);
         private static final Rectangle TXT_CATATAN = new Rectangle(140, 225, 610, 25);
+        private static final Rectangle LBL_FOTO_DISPLAY = new Rectangle(600, 15, 155, 15);
+        private static final Rectangle FOTO_DISPLAY = new Rectangle(600, 33, 155, 130);
         private static final Rectangle ERR_PRODUK = new Rectangle(140, 75, 330, 10);
         private static final Rectangle ERR_UKURAN = new Rectangle(140, 145, 180, 10);
         private static final Rectangle ERR_PANJANG = new Rectangle(140, 180, 80, 10);
@@ -212,6 +223,9 @@ public final class FormPemesanan extends JFrame {
         private final JTextField txtSarban = new JTextField();
         private final JTextField txtSargul = new JTextField();
         private final JTextField txtCatatan = new JTextField();
+        // Label foto: menampilkan thumbnail foto produk dari Supabase (kosong sebelum produk dipilih)
+        private final JLabel lblFoto = new JLabel("", JLabel.CENTER);
+        private transient javax.swing.SwingWorker<?, ?> workerFoto;
         private final JLabel errProduk = Bantu.labelError();
         private final JLabel errUkuran = Bantu.labelError();
         private final JLabel errPanjang = Bantu.labelError();
@@ -245,6 +259,14 @@ public final class FormPemesanan extends JFrame {
             Bantu.pasang(layar, txtSargul, TXT_SARGUL);
             Bantu.pasang(layar, new JLabel("Catatan pesanan"), LBL_CATATAN);
             Bantu.pasang(layar, txtCatatan, TXT_CATATAN);
+            // Area thumbnail foto produk di kanan atas section 1
+            JLabel labelJudul = new JLabel("Foto Produk", JLabel.CENTER);
+            labelJudul.setFont(labelJudul.getFont().deriveFont(java.awt.Font.PLAIN, 9f));
+            Bantu.pasang(layar, labelJudul, LBL_FOTO_DISPLAY);
+            lblFoto.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(200, 200, 200)));
+            lblFoto.setVerticalAlignment(JLabel.CENTER);
+            lblFoto.setFont(lblFoto.getFont().deriveFont(9f));
+            Bantu.pasang(layar, lblFoto, FOTO_DISPLAY);
             Bantu.pasang(layar, errProduk, ERR_PRODUK);
             Bantu.pasang(layar, errUkuran, ERR_UKURAN);
             Bantu.pasang(layar, errPanjang, ERR_PANJANG);
@@ -265,6 +287,7 @@ public final class FormPemesanan extends JFrame {
                 isiPilihanUkuran(produkTerpilih());
                 aturUkuran();
                 perbaruiValidasi();
+                tampilkanFoto(produkTerpilih()); // muat foto dari Supabase saat produk diganti
             });
             cmbUkuran.addActionListener(event -> {
                 aturUkuran();
@@ -360,7 +383,66 @@ public final class FormPemesanan extends JFrame {
             txtSarban.setText("0");
             txtSargul.setText("");
             txtCatatan.setText("");
+            lblFoto.setIcon(null);
+            lblFoto.setText("");
             aturUkuran();
+        }
+
+        // Muat foto produk dari Supabase di background thread supaya UI tidak freeze
+        private void tampilkanFoto(Produk produk) {
+            // Cancel worker sebelumnya supaya foto lama tidak muncul setelah produk diganti
+            if (workerFoto != null) {
+                workerFoto.cancel(true);
+            }
+            lblFoto.setIcon(null);
+            lblFoto.setText("");
+            if (produk == null || produk.getFoto() == null || produk.getFoto().isEmpty()) {
+                return; // belum pilih produk atau tidak ada foto → biarkan kosong
+            }
+            String urlString = ac.id.polinema.backend.FotoStorage.urlPublik(produk.getFoto());
+            if (urlString == null) {
+                return;
+            }
+            lblFoto.setText("Memuat...");
+            javax.swing.SwingWorker<javax.swing.ImageIcon, Void> worker =
+                    new javax.swing.SwingWorker<javax.swing.ImageIcon, Void>() {
+                @Override
+                protected javax.swing.ImageIcon doInBackground() throws Exception {
+                    java.net.URL url = new java.net.URL(urlString);
+                    java.awt.image.BufferedImage gambar = javax.imageio.ImageIO.read(url);
+                    if (gambar == null || isCancelled()) return null;
+                    // Skala agar muat di area thumbnail
+                    int tw = FOTO_DISPLAY.width - 4;
+                    int th = FOTO_DISPLAY.height - 4;
+                    double rasio = Math.min((double) tw / gambar.getWidth(),
+                            (double) th / gambar.getHeight());
+                    int w = (int) (gambar.getWidth() * rasio);
+                    int h = (int) (gambar.getHeight() * rasio);
+                    java.awt.image.BufferedImage kecil = new java.awt.image.BufferedImage(w, h,
+                            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    kecil.createGraphics().drawImage(gambar.getScaledInstance(w, h,
+                            java.awt.Image.SCALE_SMOOTH), 0, 0, null);
+                    return new javax.swing.ImageIcon(kecil);
+                }
+
+                @Override
+                protected void done() {
+                    if (isCancelled()) return; // produk sudah diganti, abaikan hasil ini
+                    try {
+                        javax.swing.ImageIcon icon = get();
+                        if (icon != null) {
+                            lblFoto.setIcon(icon);
+                            lblFoto.setText(null);
+                        } else {
+                            lblFoto.setText("");
+                        }
+                    } catch (Exception ex) {
+                        lblFoto.setText("");
+                    }
+                }
+            };
+            workerFoto = worker;
+            worker.execute();
         }
 
         private Produk produkTerpilih() {
@@ -482,7 +564,8 @@ public final class FormPemesanan extends JFrame {
             private final List<Pesanan.Item> items = new ArrayList<>();
             private final DefaultTableModel model = new DefaultTableModel(
                     new Object[] {"Produk", "Harga variasi", "Ukuran", "Jumlah", "Set tambahan",
-                        "Harga set sarung", "Total harga", "Catatan"}, 0) {
+                        "Harga set sarung", "Total harga", "Catatan", "Alamat", "Catatan alamat",
+                        "Ekspedisi"}, 0) {
                 private static final long serialVersionUID = 1L;
 
                 @Override
@@ -518,8 +601,8 @@ public final class FormPemesanan extends JFrame {
                         pilihSemua.setSelected(semuaTerpilih);
                     }
                 });
-                // Produk | Harga variasi | Ukuran | Jumlah | Set tambahan | Harga set sarung | Total harga | Catatan
-                int[] lebarKolom = {120, 110, 160, 50, 90, 130, 160, 130};
+                // Produk | Harga variasi | Ukuran | Jumlah | Set tambahan | Harga set sarung | Total harga | Catatan | Alamat | Catatan alamat | Ekspedisi
+                int[] lebarKolom = {120, 110, 160, 50, 90, 130, 160, 130, 200, 150, 120};
                 for (int kolom = 0; kolom < lebarKolom.length; kolom++) {
                     tabel.getColumnModel().getColumn(kolom).setPreferredWidth(lebarKolom[kolom]);
                 }
@@ -531,7 +614,7 @@ public final class FormPemesanan extends JFrame {
              * @param hargaSetSarung harga_set_sarung dari tabel produk (sarung bantal + guling)
              */
             void tambah(String namaProduk, BigDecimal hargaVariasi, BigDecimal hargaSetSarung,
-                    Pesanan.Item item) {
+                    String alamat, String catatanAlamat, String ekspedisi, Pesanan.Item item) {
                 items.add(item);
                 String ukuran = item.getPanjang() + " x " + item.getLebar();
                 if (item.getTinggi() != null) {
@@ -551,7 +634,8 @@ public final class FormPemesanan extends JFrame {
                 String totalHarga = "Belum ditetapkan admin";
 
                 model.addRow(new Object[] {namaProduk, harga, ukuran, item.getJumlah(),
-                    item.getJumlahSetTambahan(), hargaSarung, totalHarga, item.getCatatan()});
+                    item.getJumlahSetTambahan(), hargaSarung, totalHarga, item.getCatatan(),
+                    alamat, catatanAlamat != null ? catatanAlamat : "", ekspedisi});
                 perbaruiJudul();
             }
 
@@ -810,6 +894,28 @@ public final class FormPemesanan extends JFrame {
             pesanan.setCatatanAlamat(Bantu.opsional(txtCatatanAlamat.getText()));
             pesanan.setMetode((Pesanan.Metode) cmbMetode.getSelectedItem());
             return pesanan;
+        }
+
+        /** Aktifkan validasi alamat dan tampilkan pesan error inline jika kosong. */
+        void tandaiAlamatWajib() {
+            validasiAlamatAktif = true;
+            perbaruiValidasiAlamat();
+        }
+
+        /** Mengembalikan alamat yang sudah diisi, atau null jika masih kosong. */
+        String getAlamat() {
+            return Bantu.opsional(txtAlamat.getText());
+        }
+
+        /** Mengembalikan catatan alamat, atau null jika kosong. */
+        String getCatatanAlamat() {
+            return Bantu.opsional(txtCatatanAlamat.getText());
+        }
+
+        /** Mengembalikan label ekspedisi yang dipilih. */
+        String getEkspedisi() {
+            Pesanan.Metode metode = (Pesanan.Metode) cmbMetode.getSelectedItem();
+            return metode == null ? "" : metode.toString();
         }
 
         private void perbaruiValidasiAlamat() {

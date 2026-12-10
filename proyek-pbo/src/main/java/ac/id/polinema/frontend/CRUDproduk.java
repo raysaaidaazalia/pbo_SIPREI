@@ -95,6 +95,7 @@ public class CRUDproduk extends JFrame {
 
     CRUDproduk(final Runnable kembaliKeDashboard) {
         setTitle("Kelola Produk - Griya Sprei");
+        setUndecorated(true);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setSize(1200, 760);
         setLocationRelativeTo(null);
