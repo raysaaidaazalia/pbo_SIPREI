@@ -11,9 +11,12 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -24,6 +27,7 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
@@ -45,10 +49,17 @@ abstract class LoginForm extends JFrame {
     private static final int MIN_PASSWORD_LENGTH = 8;
     private static final int MAX_PASSWORD_LENGTH = 128;
     private static final int MAX_EMAIL_LENGTH = 150;
+    private static final int MAX_FAILED_ATTEMPTS = 3;
+    private static final int LOCK_SECONDS = 30;
+    private static final int MILLIS_PER_SECOND = 1000;
+    private static final String SUBMIT_TEXT = "Masuk ke Akun";
+    private static final String REMEMBER_KEY = "ingat_email";
     private static final Logger LOGGER = Logger.getLogger(LoginForm.class.getName());
     private final transient AuthService auth;
     private final String roleLabel;
     private final String tagline;
+    private int failedAttempts;
+    private boolean locked;
 
     LoginForm(AuthService auth, String windowTitle, String roleLabel, String tagline) {
         super(windowTitle);
@@ -90,7 +101,9 @@ abstract class LoginForm extends JFrame {
 
     private JPanel loginPage(String initialEmail) {
         JPanel form = createForm();
-        JTextField email = new JTextField(initialEmail, INPUT_COLUMNS);
+        String rememberedEmail = loadRememberedEmail();
+        JTextField email = new JTextField(initialEmail.isEmpty() ? rememberedEmail : initialEmail,
+                INPUT_COLUMNS);
         JPasswordField password = new JPasswordField(INPUT_COLUMNS);
         JLabel emailError = errorLabel();
         JLabel passwordError = errorLabel();
@@ -107,10 +120,14 @@ abstract class LoginForm extends JFrame {
         addRow(form, new JLabel(tagline));
         addField(form, "Email *", email, emailError);
         addField(form, "Kata Sandi *", passwordPanel(password), passwordError);
-        addRow(form, new JCheckBox("Ingat saya"));
+        JCheckBox remember = new JCheckBox("Ingat saya");
+        remember.setSelected(!rememberedEmail.isEmpty());
+        remember.setToolTipText("Hanya email yang diingat; kata sandi tidak pernah disimpan.");
+        addRow(form, remember);
 
-        JButton submit = new JButton("Masuk ke Akun");
-        submit.addActionListener(event -> attemptLogin(submit, email, password, emailError, passwordError));
+        JButton submit = new JButton(SUBMIT_TEXT);
+        submit.addActionListener(event -> attemptLogin(submit, email, password, remember,
+                emailError, passwordError));
         getRootPane().setDefaultButton(submit);
         addRow(form, submit);
 
@@ -119,7 +136,10 @@ abstract class LoginForm extends JFrame {
     }
 
     private void attemptLogin(JButton submit, JTextField email, JPasswordField password,
-            JLabel emailError, JLabel passwordError) {
+            JCheckBox remember, JLabel emailError, JLabel passwordError) {
+        if (locked) {
+            return;
+        }
         String enteredEmail = email.getText().trim();
         char[] enteredPassword = password.getPassword();
         String invalidEmail = validateEmail(enteredEmail);
@@ -144,29 +164,100 @@ abstract class LoginForm extends JFrame {
             @Override
             protected void done() {
                 try {
-                    berhasil(get());
+                    User user = get();
+                    failedAttempts = 0;
+                    saveRememberedEmail(remember.isSelected(), user.getEmail());
+                    berhasil(user);
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     showError("Proses terhenti. Silakan coba lagi.");
                 } catch (ExecutionException exception) {
                     password.setText("");
-                    showFailure(exception.getCause());
+                    Throwable cause = exception.getCause();
+                    // Hanya salah email/kata sandi/role yang dihitung; gangguan database tidak.
+                    if (cause instanceof IllegalArgumentException) {
+                        failedAttempts++;
+                    }
+                    boolean lockNow = failedAttempts >= MAX_FAILED_ATTEMPTS;
+                    showFailure(cause, lockNow);
+                    if (lockNow) {
+                        lock(submit);
+                    }
                 } finally {
-                    submit.setEnabled(true);
+                    submit.setEnabled(!locked);
                 }
             }
         }.execute();
     }
 
-    private void showFailure(Throwable cause) {
+    private void showFailure(Throwable cause, boolean lockNow) {
         if (cause instanceof IllegalArgumentException) {
-            showError(cause.getMessage());
+            showError(lockNow
+                    ? cause.getMessage() + "\n\nTerlalu banyak percobaan gagal. Login dikunci selama "
+                            + LOCK_SECONDS + " detik."
+                    : cause.getMessage());
             return;
         }
         LOGGER.log(Level.WARNING, "Gagal memproses login", cause);
         showError(cause instanceof SQLException
                 ? "Database tidak dapat diakses. Periksa koneksi dan konfigurasi PostgreSQL."
                 : "Terjadi kesalahan. Silakan coba lagi.");
+    }
+
+    /** Mengunci tombol masuk selama {@code LOCK_SECONDS} detik dengan hitung mundur di tombol. */
+    private void lock(JButton submit) {
+        locked = true;
+        submit.setEnabled(false);
+        int[] remaining = {LOCK_SECONDS};
+        submit.setText(lockedText(remaining[0]));
+        Timer timer = new Timer(MILLIS_PER_SECOND, null);
+        timer.addActionListener(event -> {
+            remaining[0]--;
+            if (remaining[0] > 0) {
+                submit.setText(lockedText(remaining[0]));
+                return;
+            }
+            timer.stop();
+            locked = false;
+            failedAttempts = 0;
+            submit.setText(SUBMIT_TEXT);
+            submit.setEnabled(true);
+        });
+        timer.start();
+    }
+
+    private static String lockedText(int seconds) {
+        return "Terkunci, coba lagi dalam " + seconds + " detik";
+    }
+
+    /** Kunci penyimpanan email dibedakan per halaman (customer dan admin ingat email masing-masing). */
+    private String rememberKey() {
+        return REMEMBER_KEY + "." + roleLabel.toLowerCase(Locale.ROOT).replace(' ', '_');
+    }
+
+    /** Membaca email yang diingat dari pengaturan pengguna; kosong bila tidak ada. */
+    private String loadRememberedEmail() {
+        try {
+            return Preferences.userNodeForPackage(LoginForm.class).get(rememberKey(), "");
+        } catch (SecurityException exception) {
+            LOGGER.log(Level.WARNING, "Tidak dapat membaca email yang diingat", exception);
+            return "";
+        }
+    }
+
+    /** Menyimpan email bila "Ingat saya" dicentang, atau menghapusnya bila tidak. Kata sandi tidak pernah disimpan. */
+    private void saveRememberedEmail(boolean remember, String email) {
+        try {
+            Preferences preferences = Preferences.userNodeForPackage(LoginForm.class);
+            if (remember) {
+                preferences.put(rememberKey(), email);
+            } else {
+                preferences.remove(rememberKey());
+            }
+            preferences.flush();
+        } catch (BackingStoreException | SecurityException exception) {
+            LOGGER.log(Level.WARNING, "Tidak dapat menyimpan email yang diingat", exception);
+        }
     }
 
     private void showError(String message) {
