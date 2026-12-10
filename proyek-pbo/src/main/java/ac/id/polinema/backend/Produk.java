@@ -1,4 +1,3 @@
-
 package ac.id.polinema.backend;
 
 import java.math.BigDecimal;
@@ -6,8 +5,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +77,11 @@ public class Produk {
     public List<Variasi> getVariasi() {
         return java.util.Collections.unmodifiableList(variasi);
     }
+
+    /** Menambah satu variasi (SPREI, BED_COVER, atau PAKET) yang akan disimpan. */
+    public void tambahVariasi(Variasi v) { variasi.add(v); }
+
+    public void setTambahanSetSarungHarga(BigDecimal harga) { this.tambahanSetSarungHarga = harga; }
 
     public BigDecimal getHargaDasar() { return hargaDasar; }
     public void setHargaDasar(BigDecimal hargaDasar) {
@@ -189,7 +193,7 @@ public class Produk {
                     result.getBigDecimal("harga"));
         }
 
-        private Variasi(String jenis, int panjangKasur, int lebarKasur, Integer panjangBedcover,
+        public Variasi(String jenis, int panjangKasur, int lebarKasur, Integer panjangBedcover,
                 Integer lebarBedcover, Integer isiSarung, BigDecimal harga) {
             this.jenis = jenis;
             this.panjangKasur = panjangKasur;
@@ -246,8 +250,9 @@ public class Produk {
         String kataKunci = keyword.trim().toLowerCase(java.util.Locale.ROOT);
         List<Produk> hasil = new ArrayList<>();
         for (Produk produk : getAllForPemesanan()) {
+            String kategoriProduk = produk.kategori == null ? "" : produk.kategori;
             if (produk.namaProduk.toLowerCase(java.util.Locale.ROOT).contains(kataKunci)
-                    || produk.kategori.toLowerCase(java.util.Locale.ROOT).contains(kataKunci)) {
+                    || kategoriProduk.toLowerCase(java.util.Locale.ROOT).contains(kataKunci)) {
                 hasil.add(produk);
             }
         }
@@ -264,70 +269,100 @@ public class Produk {
         return null;
     }
 
-    // CREATE dan UPDATE
+    // CREATE dan UPDATE: produk, variasi, dan ukuran sarung disimpan dalam satu transaksi
     public boolean save() throws SQLException {
-
-        if (idProduk == 0) {
-
-            String sql = "INSERT INTO public.produk "
-                    + "(nama_produk, jenis_kain, motif, tinggi_standar, "
-                    + "gambar_produk, deskripsi) "
-                    + "VALUES (?, ?, ?, ?, ?, ?) "
-                    + "RETURNING id_produk";
-
-            try (Connection c = DBHelper.getConnection();
-                 PreparedStatement ps = c.prepareStatement(sql)) {
-
-                bindFields(ps, 1);
-
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        idProduk = rs.getInt("id_produk");
-                        return true;
-                    }
+        try (Connection c = DBHelper.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!simpanProduk(c)) {
+                    c.rollback();
+                    return false;
                 }
+                simpanVariasi(c);
+                simpanSarung(c);
+                c.commit();
+                return true;
+            } catch (SQLException | RuntimeException ex) {
+                c.rollback();
+                throw ex;
             }
-
-            return false;
-        }
-
-        String sql = "UPDATE public.produk SET "
-                + "nama_produk=?, jenis_kain=?, motif=?, tinggi_standar=?, "
-                + "gambar_produk=?, deskripsi=? "
-                + "WHERE id_produk=?";
-
-        try (Connection c = DBHelper.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-
-            bindFields(ps, 1);
-            ps.setInt(7, idProduk);
-
-            return ps.executeUpdate() > 0;
         }
     }
 
-    // Mengisi parameter query
-    private void bindFields(PreparedStatement ps, int start)
-            throws SQLException {
-
-        ps.setString(start, namaProduk);
-        ps.setObject(start + 1, jenisKain, Types.OTHER);
-        ps.setString(start + 2, emptyToNull(motif));
-        setInteger(ps, start + 3, tinggiKaret);
-        ps.setString(start + 4, emptyToNull(foto));
-        ps.setString(start + 5, emptyToNull(deskripsi));
+    // INSERT jika idProduk == 0, selain itu UPDATE. Keduanya mengembalikan id_produk.
+    private boolean simpanProduk(Connection c) throws SQLException {
+        boolean baru = idProduk == 0;
+        String sql = baru
+                ? "INSERT INTO public.produk (nama_produk, jenis_kain, motif, tinggi_standar, gambar_produk, "
+                + "deskripsi, tambahan_set_sarung_harga, harga_set_sarung) "
+                + "VALUES (?, CAST(? AS public.jenis_kain_enum), ?, ?, ?, ?, ?, ?) RETURNING id_produk"
+                : "UPDATE public.produk SET nama_produk=?, jenis_kain=CAST(? AS public.jenis_kain_enum), "
+                + "motif=?, tinggi_standar=?, gambar_produk=?, deskripsi=?, tambahan_set_sarung_harga=?, "
+                + "harga_set_sarung=? WHERE id_produk=? RETURNING id_produk";
+        Object[] nilai = {namaProduk, jenisKain, emptyToNull(motif),
+            tinggiKaret == null ? null : tinggiKaret.intValueExact(), emptyToNull(foto), emptyToNull(deskripsi),
+            tambahanSetSarungHarga == null ? BigDecimal.ZERO : tambahanSetSarungHarga, hargaDasar, idProduk};
+        try (PreparedStatement ps = siapkan(c, sql, baru ? Arrays.copyOf(nilai, 8) : nilai);
+                ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                idProduk = rs.getInt(1);
+                return true;
+            }
+        }
+        return false;
     }
 
-    // Mengisi kolom integer PostgreSQL
-    private void setInteger(
-            PreparedStatement ps, int index, BigDecimal value)
-            throws SQLException {
-
-        if (value == null) {
-            ps.setNull(index, Types.INTEGER);
-        } else {
-            ps.setInt(index, value.intValueExact());
+    // Hapus variasi lama, lalu isi ulang dari daftar variasi
+    private void simpanVariasi(Connection c) throws SQLException {
+        kosongkan(c, "produk_variasi");
+        String sql = "INSERT INTO public.produk_variasi (id_produk, jenis_variasi, panjang_kasur, lebar_kasur, "
+                + "panjang_bedcover, lebar_bedcover, isi_sarung, harga) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        for (Variasi v : variasi) {
+            if ("SARUNG_BANTAL_GULING".equals(v.getJenis())) {
+                continue; // sarung disimpan di tabel lain
+            }
+            try (PreparedStatement ps = siapkan(c, sql, idProduk, v.getJenis(), v.getPanjangKasur(),
+                    v.getLebarKasur(), v.getPanjangBedcover(), v.getLebarBedcover(), v.getIsiSarung(),
+                    v.getHarga())) {
+                ps.executeUpdate();
+            }
         }
+    }
+
+    // Sarung bantal & guling hanya disimpan jika produk menjual sarung (hargaDasar terisi)
+    private void simpanSarung(Connection c) throws SQLException {
+        kosongkan(c, "produk_ukuran_sarung");
+        if (hargaDasar == null) {
+            return;
+        }
+        String sql = "INSERT INTO public.produk_ukuran_sarung (id_produk, jenis_sarung, panjang, lebar) "
+                + "VALUES (?, ?, ?, ?)";
+        try (PreparedStatement ps = siapkan(c, sql, idProduk, "BANTAL",
+                atau(panjangSarungBantal, 50), atau(lebarSarungBantal, 70))) {
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = siapkan(c, sql, idProduk, "GULING",
+                atau(panjangSarungGuling, 75), atau(lebarSarungGuling, 100))) {
+            ps.executeUpdate();
+        }
+    }
+
+    private void kosongkan(Connection c, String tabel) throws SQLException {
+        try (PreparedStatement ps = siapkan(c, "DELETE FROM public." + tabel + " WHERE id_produk = ?", idProduk)) {
+            ps.executeUpdate();
+        }
+    }
+
+    private static PreparedStatement siapkan(Connection c, String sql, Object... nilai) throws SQLException {
+        PreparedStatement ps = c.prepareStatement(sql);
+        for (int i = 0; i < nilai.length; i++) {
+            ps.setObject(i + 1, nilai[i]);
+        }
+        return ps;
+    }
+
+    private static int atau(Integer nilai, int bawaan) {
+        return nilai == null ? bawaan : nilai;
     }
 
     // DELETE

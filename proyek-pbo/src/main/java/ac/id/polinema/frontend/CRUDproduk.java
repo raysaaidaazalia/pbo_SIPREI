@@ -1,29 +1,41 @@
 package ac.id.polinema.frontend;
 
+import ac.id.polinema.backend.FotoStorage;
 import ac.id.polinema.backend.Produk;
-import java.awt.Color;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
+import ac.id.polinema.backend.Produk.Variasi;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.text.NumberFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
-import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultCellEditor;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AbstractDocument;
@@ -31,374 +43,508 @@ import javax.swing.text.AttributeSet;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.DocumentFilter;
 
-/** Form CRUD produk sederhana dengan Java Swing dan JDBC. */
+/** Form kelola produk: daftar di kiri, form di tengah. Penyimpanan lewat kelas Produk. */
 public class CRUDproduk extends JFrame {
-    private static final String[] KATEGORI_ENUM = {"SPREI", "BED_COVER", "SARUNG_BANTAL_GULING", "SPREI_BED_COVER"};
-    private static final String[] KATEGORI_LABEL = {"Sprei", "Bed Cover", "Sarung Bantal & Guling", "Sprei & Bed Cover"};
-    private static final String[] KAIN_ENUM = {"", "TENCEL", "KATUN_JEPANG", "KATUN_LOKAL", "MICROTENCEL", "MICROTEX"};
-    private static final String[] KAIN_LABEL = {"-- Pilih jenis kain --", "Tencel", "Katun Jepang", "Katun Lokal", "Microtencel", "Microtex"};
+    private static final long serialVersionUID = 1L;
 
-    private final JTextField txtId = new JTextField("0");
-    private final JComboBox<String> cmbKategori = new JComboBox<String>(KATEGORI_LABEL);
+    private static final String[] KAIN = {"Tencel", "Katun Jepang", "Katun Lokal", "Microtencel", "Microtex"};
+    private static final String[] KASUR = {"90 x 200", "100 x 200", "120 x 200", "140 x 200",
+        "160 x 200", "180 x 200", "200 x 200"};
+    private static final String[] ISI = {"1 set", "1 set", "1 set", "1 set", "2 set", "2 set", "2 set"};
+    private static final String[] BEDCOVER = {"150 x 240", "150 x 240", "150 x 240", "150 x 240",
+        "200 x 240", "225 x 240", "225 x 240"};
+    private static final Pattern UKURAN = Pattern.compile("(\\d+)\\s*x\\s*(\\d+)");
+
+    // ---- isian form ----
+    private final JCheckBox cbSprei = new JCheckBox("Sprei", true);
+    private final JCheckBox cbBedcover = new JCheckBox("Bedcover", true);
+    private final JCheckBox cbPaket = new JCheckBox("Sprei + Bedcover", true);
+    private final JCheckBox cbSarung = new JCheckBox("Sarung Bantal & Guling");
     private final JTextField txtNama = new JTextField();
-    private final JComboBox<String> cmbKain = new JComboBox<String>(KAIN_LABEL);
+    private final JComboBox<String> cmbKain = new JComboBox<String>(KAIN);
     private final JTextField txtMotif = new JTextField();
-    private final JTextField txtTinggi = new JTextField();
-    private final JTextField txtHarga = new JTextField();
-    private final JTextField txtStok = new JTextField("0");
+    private final JTextField txtTinggi = hanyaAngka(new JTextField("25"));
+    private final JTextField txtTambahan = hanyaAngka(new JTextField("0"));
+    private final JTextField txtHargaSet = hanyaAngka(new JTextField("0"));
     private final JTextField txtFoto = new JTextField();
-    private final JTextArea txtDeskripsi = new JTextArea();
+    private final JTextArea txtDeskripsi = new JTextArea(3, 20);
+
+    // ---- tabel harga: kolom 0 = ukuran kasur, 1 = detail, 2 = harga (0 = tidak dijual) ----
+    private final DefaultTableModel tabelSprei = buatModel("Isi Sarbangul", "Harga Sprei", ISI);
+    private final DefaultTableModel tabelBedcover = buatModel("Ukuran Bedcover", "Harga Bedcover", BEDCOVER);
+    private final DefaultTableModel tabelPaket = buatModel("Ukuran Bedcover", "Harga Paket", BEDCOVER);
+    private final JPanel panelSprei = kotak("Sprei");
+    private final JPanel panelBedcover = kotak("Bedcover");
+    private final JPanel panelPaket = kotak("Sprei + Bedcover");
+    private final JPanel panelSarung = kotak("Sarung Bantal & Guling");
+
+    // ---- daftar produk ----
+    private final DefaultTableModel modelDaftar = new DefaultTableModel(new String[] {"ID", "Nama Produk", "Kain"}, 0) {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable tblDaftar = new JTable(modelDaftar);
     private final JTextField txtCari = new JTextField();
-    private final DefaultTableModel model;
-    private final JTable tblProduk;
-    private final Runnable kembaliKeDashboard;
-    private final JLabel namaError = errorLabel();
-    private final JLabel kainError = errorLabel();
-    private final JLabel tinggiError = errorLabel();
-    private final JLabel hargaError = errorLabel();
-    private final JLabel stokError = errorLabel();
+    private final JLabel lblJudul = new JLabel();
+    private List<Produk> dataDaftar = new ArrayList<Produk>();
+    private int idSekarang; // 0 = produk baru
 
-    CRUDproduk(Runnable kembaliKeDashboard) {
-        setTitle("Edit Produk");
-        this.kembaliKeDashboard = Objects.requireNonNull(kembaliKeDashboard);
-        setUndecorated(true);
-        setSize(760, 690);
-        setLocationRelativeTo(null);
+    CRUDproduk(final Runnable kembaliKeDashboard) {
+        setTitle("Kelola Produk - Griya Sprei");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        setLayout(null);
-
-        filterInput(txtTinggi, CRUDproduk::isDecimal);
-        filterInput(txtHarga, CRUDproduk::isDecimal);
-        filterInput(txtStok, value -> value.matches("[0-9]*"));
-        txtNama.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiNama));
-        txtTinggi.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiTinggi));
-        txtHarga.getDocument().addDocumentListener(documentListener(
-                () -> perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.")));
-        txtStok.getDocument().addDocumentListener(documentListener(this::perbaruiValidasiStok));
-
-        addLabel("ID Produk", 20, 20, 110); addField(txtId, 130, 20, 80); txtId.setEnabled(false);
-        addLabel("Kategori *", 20, 55, 110); addField(cmbKategori, 130, 55, 220);
-        addLabel("Nama Produk *", 20, 90, 110); addField(txtNama, 130, 90, 410);
-        addValidation(namaError, 130, 115, 410);
-        addLabel("Jenis Kain *", 20, 125, 110); addField(cmbKain, 130, 125, 160);
-        addValidation(kainError, 130, 150, 160);
-        addLabel("Motif", 300, 125, 60); addField(txtMotif, 360, 125, 180);
-        addLabel("Tinggi karet", 20, 160, 110); addField(txtTinggi, 130, 160, 90);
-        addValidation(tinggiError, 130, 185, 250);
-        addLabel("Harga Dasar *", 20, 195, 110); addField(txtHarga, 130, 195, 160);
-        addValidation(hargaError, 130, 220, 160);
-        addLabel("Stok *", 300, 195, 60); addField(txtStok, 360, 195, 80);
-        addValidation(stokError, 360, 220, 180);
-        addLabel("Foto Produk", 20, 230, 110); addField(txtFoto, 130, 230, 290); txtFoto.setEditable(false);
-        JButton btnPilihFoto = new JButton("Pilih Foto"); btnPilihFoto.setBounds(430, 230, 110, 25); add(btnPilihFoto);
-        addLabel("Deskripsi", 20, 265, 110);
-        txtDeskripsi.setLineWrap(true); txtDeskripsi.setWrapStyleWord(true);
-        JScrollPane scrollDeskripsi = new JScrollPane(txtDeskripsi); scrollDeskripsi.setBounds(130, 265, 410, 55); add(scrollDeskripsi);
-
-        JButton btnSimpan = new JButton("Simpan Perubahan"); btnSimpan.setBounds(20, 335, 155, 30); add(btnSimpan);
-        JButton btnBatal = new JButton("Batal / Kembali"); btnBatal.setBounds(545, 335, 175, 30); add(btnBatal);
-        JButton btnBaru = new JButton("Tambah Baru"); btnBaru.setBounds(20, 380, 120, 30); add(btnBaru);
-        JButton btnHapus = new JButton("Hapus"); btnHapus.setBounds(150, 380, 90, 30); add(btnHapus);
-        txtCari.setBounds(450, 380, 180, 30); add(txtCari);
-        JButton btnCari = new JButton("Cari"); btnCari.setBounds(640, 380, 80, 30); add(btnCari);
-
-        String[] kolom = {"ID", "Kategori", "Nama Produk", "Jenis Kain", "Ukuran (cm)", "Harga", "Stok"};
-        model = new DefaultTableModel(kolom, 0) {
-            @Override public boolean isCellEditable(int row, int column) { return false; }
-        };
-        tblProduk = new JTable(model);
-        JScrollPane scrollTabel = new JScrollPane(tblProduk); scrollTabel.setBounds(20, 425, 700, 210); add(scrollTabel);
-
-        btnPilihFoto.addActionListener(e -> pilihFoto());
-        btnSimpan.addActionListener(e -> simpan());
-        btnBatal.addActionListener(e -> {
-            dispose();
-            kembaliKeDashboard.run();
+        setSize(1200, 760);
+        setLocationRelativeTo(null);
+        add(buatDaftar(), BorderLayout.WEST);
+        add(buatForm(), BorderLayout.CENTER);
+        RoseTheme.apply(getContentPane());
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                kembaliKeDashboard.run();
+            }
         });
+        for (JCheckBox cb : new JCheckBox[] {cbSprei, cbBedcover, cbPaket, cbSarung}) {
+            cb.addActionListener(e -> aturTampilan());
+        }
+        kosongkanForm();
+        tampilkanData();
+    }
+
+    // ================= TAMPILAN =================
+
+    private JPanel buatDaftar() {
+        JButton btnCari = new JButton("Cari");
+        JButton btnBaru = new JButton("Tambah Baru");
+        JButton btnHapus = new JButton("Hapus");
+        btnCari.addActionListener(e -> cari());
         btnBaru.addActionListener(e -> kosongkanForm());
         btnHapus.addActionListener(e -> hapus());
-        btnCari.addActionListener(e -> cari());
-        tblProduk.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) { pilihBaris(); }
-        });
-        cmbKategori.addActionListener(e -> aturTinggiKaret());
-        cmbKain.addActionListener(e -> perbaruiValidasiKain());
-        tampilkanData();
-        RoseTheme.apply(getContentPane());
-    }
-
-    private void addLabel(String text, int x, int y, int width) {
-        JLabel label = new JLabel(text); label.setBounds(x, y, width, 25); add(label);
-    }
-
-    private void addField(java.awt.Component component, int x, int y, int width) {
-        component.setBounds(x, y, width, 25); add(component);
-    }
-
-    private void addValidation(JLabel label, int x, int y, int width) {
-        label.setFont(label.getFont().deriveFont(8f));
-        label.setBounds(x, y, width, 10);
-        add(label);
-    }
-
-    private static JLabel errorLabel() {
-        JLabel label = new JLabel(" ");
-        label.setForeground(new Color(190, 35, 45));
-        return label;
-    }
-
-    private static DocumentListener documentListener(Runnable update) {
-        return new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent event) {
-                update.run();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent event) {
-                update.run();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent event) {
-                update.run();
-            }
-        };
-    }
-
-    private void perbaruiValidasiNama() {
-        namaError.setText(txtNama.getText().trim().isEmpty() ? "Nama produk wajib diisi." : " ");
-    }
-
-    private void perbaruiValidasiKain() {
-        kainError.setText(cmbKain.getSelectedIndex() == 0 ? "Pilih jenis kain." : " ");
-    }
-
-    private void perbaruiValidasiForm() {
-        perbaruiValidasiAngka(txtHarga, hargaError, "Harga wajib diisi.");
-        perbaruiValidasiStok();
-        perbaruiValidasiTinggi();
-    }
-
-    private void perbaruiValidasiTinggi() {
-        if (isSprei()) {
-            perbaruiValidasiAngka(txtTinggi, tinggiError, "Tinggi karet wajib diisi.");
-        } else {
-            tinggiError.setText(" ");
-        }
-    }
-
-    private boolean isSprei() {
-        String kategori = nilaiKategori();
-        return "SPREI".equals(kategori) || "SPREI_BED_COVER".equals(kategori);
-    }
-
-    private void perbaruiValidasiAngka(JTextField field, JLabel error, String message) {
-        String value = field.getText().trim();
-        error.setText(value.isEmpty() || !isValidDecimal(value) ? message : " ");
-    }
-
-    private void perbaruiValidasiStok() {
-        String value = txtStok.getText().trim();
-        boolean valid = value.matches("[0-9]+");
-        if (valid) {
-            try {
-                Integer.parseInt(value);
-            } catch (NumberFormatException exception) {
-                valid = false;
-            }
-        }
-        stokError.setText(valid ? " " : "Stok wajib angka bulat.");
-    }
-
-    private boolean validasiForm() {
-        perbaruiValidasiNama();
-        perbaruiValidasiKain();
-        perbaruiValidasiForm();
-        boolean tinggiValid = !isSprei() || isValidDecimal(txtTinggi.getText().trim());
-        return !txtNama.getText().trim().isEmpty() && cmbKain.getSelectedIndex() != 0
-                && tinggiValid && isValidDecimal(txtHarga.getText().trim())
-                && stokError.getText().trim().isEmpty();
-    }
-
-    private static void filterInput(JTextField field, Predicate<String> isValid) {
-        AbstractDocument document = (AbstractDocument) field.getDocument();
-        document.setDocumentFilter(new DocumentFilter() {
-            @Override
-            public void insertString(FilterBypass bypass, int offset, String text, AttributeSet attributes)
-                    throws BadLocationException {
-                if (text != null) {
-                    replace(bypass, offset, 0, text, attributes);
-                }
-            }
-
-            @Override
-            public void replace(FilterBypass bypass, int offset, int length, String text,
-                    AttributeSet attributes) throws BadLocationException {
-                String current = bypass.getDocument().getText(0, bypass.getDocument().getLength());
-                String replacement = text == null ? "" : text;
-                if (isValid.test(current.substring(0, offset) + replacement
-                        + current.substring(offset + length))) {
-                    bypass.replace(offset, length, text, attributes);
-                }
+        tblDaftar.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                pilihBaris();
             }
         });
+
+        JPanel cari = new JPanel(new BorderLayout(6, 0));
+        cari.add(txtCari, BorderLayout.CENTER);
+        cari.add(btnCari, BorderLayout.EAST);
+        JPanel tombol = new JPanel(new GridLayout(1, 2, 6, 0));
+        tombol.add(btnBaru);
+        tombol.add(btnHapus);
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setBorder(new EmptyBorder(12, 12, 12, 0));
+        panel.setPreferredSize(new Dimension(300, 0));
+        panel.add(cari, BorderLayout.NORTH);
+        panel.add(new JScrollPane(tblDaftar), BorderLayout.CENTER);
+        panel.add(tombol, BorderLayout.SOUTH);
+        return panel;
     }
 
-    private static boolean isDecimal(String value) {
-        return value.matches("[0-9]*([.,][0-9]*)?");
+    private JPanel buatForm() {
+        // Bagian 1: kategori dan informasi produk
+        JPanel kategori = kotak("1. Kategori & Informasi Produk");
+        JPanel pilihan = new JPanel(new GridLayout(1, 4));
+        pilihan.add(cbSprei);
+        pilihan.add(cbBedcover);
+        pilihan.add(cbPaket);
+        pilihan.add(cbSarung);
+        tambah(kategori, pilihan);
+        tambah(kategori, baris("Nama Produk *", txtNama));
+        tambah(kategori, baris("Jenis Kain *", cmbKain));
+        tambah(kategori, baris("Motif", txtMotif));
+
+        // Bagian 2: varian ukuran dan harga (tiap kotak muncul sesuai kategori yang dicentang)
+        tambah(panelSprei, tabel(tabelSprei));
+        tambah(panelSprei, baris("Tinggi sprei (cm) *", txtTinggi));
+        tambah(panelSprei, baris("Tambahan set sarung (Rp)", txtTambahan));
+        tambah(panelBedcover, tabel(tabelBedcover));
+        tambah(panelPaket, tabel(tabelPaket));
+        tambah(panelSarung, new JLabel("Sarung bantal 50 x 70 cm + sarung guling 75 x 100 cm (1 set)"));
+        tambah(panelSarung, baris("Harga per set (Rp)", txtHargaSet));
+
+        // Bagian 3: foto dan deskripsi
+        JButton btnFoto = new JButton("Pilih Foto");
+        btnFoto.addActionListener(e -> pilihFoto());
+        JPanel foto = new JPanel(new BorderLayout(6, 0));
+        foto.add(txtFoto, BorderLayout.CENTER);
+        foto.add(btnFoto, BorderLayout.EAST);
+        txtDeskripsi.setLineWrap(true);
+        JPanel fotoDeskripsi = kotak("3. Foto & Deskripsi");
+        tambah(fotoDeskripsi, baris("Foto produk *", foto));
+        tambah(fotoDeskripsi, baris("Deskripsi", new JScrollPane(txtDeskripsi)));
+
+        JPanel isi = new JPanel(new GridBagLayout());
+        isi.setBorder(new EmptyBorder(0, 12, 12, 12));
+        tambah(isi, kategori);
+        tambah(isi, panelSprei);
+        tambah(isi, panelBedcover);
+        tambah(isi, panelPaket);
+        tambah(isi, panelSarung);
+        tambah(isi, fotoDeskripsi);
+        JPanel atas = new JPanel(new BorderLayout());
+        atas.add(isi, BorderLayout.NORTH);
+
+        JButton btnSimpan = new JButton("Simpan Produk");
+        JButton btnBatal = new JButton("Batal / Kembali");
+        btnSimpan.addActionListener(e -> simpan());
+        btnBatal.addActionListener(e -> dispose());
+        JPanel tombol = new JPanel(new GridLayout(1, 2, 8, 0));
+        tombol.setBorder(new EmptyBorder(8, 12, 12, 12));
+        tombol.add(btnBatal);
+        tombol.add(btnSimpan);
+
+        lblJudul.setFont(lblJudul.getFont().deriveFont(java.awt.Font.BOLD, 20f));
+        lblJudul.setBorder(new EmptyBorder(12, 12, 8, 12));
+        JPanel form = new JPanel(new BorderLayout());
+        form.add(lblJudul, BorderLayout.NORTH);
+        form.add(new JScrollPane(atas), BorderLayout.CENTER);
+        form.add(tombol, BorderLayout.SOUTH);
+        return form;
     }
 
-    private static boolean isValidDecimal(String value) {
-        if (!value.matches("[0-9]+([.,][0-9]*)?|[.,][0-9]+")) {
-            return false;
-        }
+    private void aturTampilan() {
+        panelSprei.setVisible(cbSprei.isSelected() || cbPaket.isSelected());
+        panelBedcover.setVisible(cbBedcover.isSelected());
+        panelPaket.setVisible(cbPaket.isSelected());
+        panelSarung.setVisible(cbSarung.isSelected());
+    }
+
+    // ================= DATABASE =================
+
+    private void tampilkanData() {
         try {
-            return new BigDecimal(value.replace(',', '.')).signum() >= 0;
-        } catch (NumberFormatException exception) {
-            return false;
+            isiDaftar(new Produk().getAll());
+        } catch (SQLException ex) {
+            tampilErrorDatabase(ex);
         }
     }
 
-    private void aturTinggiKaret() {
-        boolean sprei = isSprei();
-        txtTinggi.setEnabled(sprei);
-        if (!sprei) txtTinggi.setText("");
-        perbaruiValidasiTinggi();
-    }
-
-    private String nilaiKategori() { return KATEGORI_ENUM[cmbKategori.getSelectedIndex()]; }
-    private String nilaiKain() { return KAIN_ENUM[cmbKain.getSelectedIndex()]; }
-
-    private void pilihFoto() {
-        JFileChooser chooser = new JFileChooser();
-        chooser.setFileFilter(new FileNameExtensionFilter("Gambar (JPG, PNG)", "jpg", "jpeg", "png"));
-        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            File file = chooser.getSelectedFile(); txtFoto.setText(file.getAbsolutePath());
+    private void cari() {
+        try {
+            isiDaftar(new Produk().search(txtCari.getText()));
+        } catch (SQLException ex) {
+            tampilErrorDatabase(ex);
         }
     }
 
-    private BigDecimal angkaDesimal(String teks, String label, boolean wajib) {
-        String value = teks.trim().replace(',', '.');
-        if (value.isEmpty() && !wajib) return null;
-        if (value.isEmpty()) throw new IllegalArgumentException(label + " wajib diisi.");
-        try { return new BigDecimal(value); }
-        catch (NumberFormatException ex) { throw new IllegalArgumentException(label + " harus berupa angka."); }
+    private void isiDaftar(List<Produk> data) {
+        dataDaftar = data;
+        modelDaftar.setRowCount(0);
+        for (Produk p : data) {
+            modelDaftar.addRow(new Object[] {p.getIdProduk(), p.getNamaProduk(), teks(p.getJenisKain()).replace('_', ' ')});
+        }
     }
 
-    private Produk ambilDariForm() {
-        if (txtNama.getText().trim().isEmpty()) throw new IllegalArgumentException("Nama produk wajib diisi.");
-        if (cmbKain.getSelectedIndex() == 0) throw new IllegalArgumentException("Pilih jenis kain terlebih dahulu.");
-        Produk p = new Produk();
-        p.setIdProduk(Integer.parseInt(txtId.getText()));
-        p.setKategori(nilaiKategori()); p.setNamaProduk(txtNama.getText().trim());
-        p.setJenisKain(nilaiKain()); p.setMotif(txtMotif.getText().trim());
-        p.setTinggiKaret(isSprei() ? angkaDesimal(txtTinggi.getText(), "Tinggi karet", true) : null);
-        p.setHargaDasar(angkaDesimal(txtHarga.getText(), "Harga dasar", true));
-        try { p.setStok(Integer.parseInt(txtStok.getText().trim())); }
-        catch (NumberFormatException ex) { throw new IllegalArgumentException("Stok harus berupa bilangan bulat."); }
-        if (p.getStok() < 0 || p.getHargaDasar().signum() < 0) throw new IllegalArgumentException("Harga dan stok tidak boleh negatif.");
-        p.setFoto(txtFoto.getText().trim()); p.setDeskripsi(txtDeskripsi.getText().trim());
-        return p;
+    private void pilihBaris() {
+        int baris = tblDaftar.getSelectedRow();
+        if (baris >= 0) {
+            isiForm(dataDaftar.get(baris));
+        }
     }
 
     private void simpan() {
-        if (!validasiForm()) {
-            return;
-        }
         try {
-            Produk produk = ambilDariForm();
-            boolean berhasil = produk.save();
-            if (berhasil) {
-                txtId.setText(String.valueOf(produk.getIdProduk()));
+            Produk p = ambilDariForm();
+            if (!p.getFoto().startsWith("supabase://")) {
+                p.setFoto(FotoStorage.upload(new File(p.getFoto())));
+                txtFoto.setText(p.getFoto());
+            }
+            if (p.save()) {
+                idSekarang = p.getIdProduk();
+                lblJudul.setText("Edit Produk");
                 tampilkanData();
                 JOptionPane.showMessageDialog(this, "Produk berhasil disimpan.");
-            } else JOptionPane.showMessageDialog(this, "Data tidak ditemukan atau gagal disimpan.", "Informasi", JOptionPane.WARNING_MESSAGE);
-        } catch (IllegalArgumentException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), "Validasi", JOptionPane.WARNING_MESSAGE);
+            }
+        } catch (IllegalArgumentException | IllegalStateException | IOException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Perhatian", JOptionPane.WARNING_MESSAGE);
         } catch (SQLException ex) {
             tampilErrorDatabase(ex);
         }
     }
 
     private void hapus() {
-        if ("0".equals(txtId.getText())) {
-            JOptionPane.showMessageDialog(this, "Pilih produk dari tabel yang akan dihapus."); return;
+        if (idSekarang == 0) {
+            JOptionPane.showMessageDialog(this, "Pilih produk dari daftar yang akan dihapus.");
+            return;
         }
-        int jawab = JOptionPane.showConfirmDialog(this, "Yakin menghapus produk ini?", "Konfirmasi", JOptionPane.YES_NO_OPTION);
-        if (jawab != JOptionPane.YES_OPTION) return;
-        try {
-            Produk p = new Produk(); p.setIdProduk(Integer.parseInt(txtId.getText()));
-            if (p.delete()) { kosongkanForm(); tampilkanData(); JOptionPane.showMessageDialog(this, "Produk berhasil dihapus."); }
-            else JOptionPane.showMessageDialog(this, "Produk tidak ditemukan.");
-        } catch (SQLException ex) { tampilErrorDatabase(ex); }
-    }
-
-    private void tampilkanData() {
-        try { isiTabel(new Produk().getAll()); }
-        catch (SQLException ex) { tampilErrorDatabase(ex); }
-    }
-
-    private void cari() {
-        try { isiTabel(new Produk().search(txtCari.getText())); }
-        catch (SQLException ex) { tampilErrorDatabase(ex); }
-    }
-
-    private void isiTabel(List<Produk> data) {
-        model.setRowCount(0);
-        NumberFormat rupiah = NumberFormat.getCurrencyInstance(new Locale("id", "ID"));
-        for (Produk p : data) {
-            String ukuran = p.getPanjang() != null
-                    ? p.getPanjang() + " x " + p.getLebar() : "Lihat variasi";
-            if (p.getTinggiKaret() != null) ukuran += " x " + p.getTinggiKaret();
-            model.addRow(new Object[] {p.getIdProduk(), labelKategori(p.getKategori()), p.getNamaProduk(),
-                labelKain(p.getJenisKain()), ukuran, rupiah.format(p.getHargaDasar()), p.getStok()});
+        if (JOptionPane.showConfirmDialog(this, "Yakin menghapus produk ini?", "Konfirmasi",
+                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
         }
-    }
-
-    private String labelKategori(String value) {
-        for (int i = 0; i < KATEGORI_ENUM.length; i++) if (KATEGORI_ENUM[i].equals(value)) return KATEGORI_LABEL[i];
-        return value;
-    }
-    private String labelKain(String value) {
-        for (int i = 1; i < KAIN_ENUM.length; i++) if (KAIN_ENUM[i].equals(value)) return KAIN_LABEL[i];
-        return value == null ? "" : value;
-    }
-
-    private void pilihBaris() {
-        int row = tblProduk.getSelectedRow(); if (row < 0) return;
-        int id = Integer.parseInt(model.getValueAt(row, 0).toString());
         try {
-            Produk p = new Produk().getById(id);
-            if (p == null) { JOptionPane.showMessageDialog(this, "Produk tidak ditemukan."); return; }
-            txtId.setText(String.valueOf(p.getIdProduk()));
-            setComboKategori(p.getKategori()); setComboKain(p.getJenisKain());
-            txtNama.setText(p.getNamaProduk()); txtMotif.setText(p.getMotif() == null ? "" : p.getMotif());
-            txtTinggi.setText(p.getTinggiKaret() == null ? "" : p.getTinggiKaret().toPlainString());
-            txtHarga.setText(p.getHargaDasar().toPlainString()); txtStok.setText(String.valueOf(p.getStok()));
-            txtFoto.setText(p.getFoto() == null ? "" : p.getFoto()); txtDeskripsi.setText(p.getDeskripsi() == null ? "" : p.getDeskripsi());
-        } catch (SQLException ex) { tampilErrorDatabase(ex); }
-    }
-
-    private void setComboKategori(String value) {
-        for (int i = 0; i < KATEGORI_ENUM.length; i++) if (KATEGORI_ENUM[i].equals(value)) { cmbKategori.setSelectedIndex(i); return; }
-    }
-    private void setComboKain(String value) {
-        for (int i = 1; i < KAIN_ENUM.length; i++) if (KAIN_ENUM[i].equals(value)) { cmbKain.setSelectedIndex(i); return; }
-        cmbKain.setSelectedIndex(0);
-    }
-
-    private void kosongkanForm() {
-        txtId.setText("0"); cmbKategori.setSelectedIndex(0); cmbKain.setSelectedIndex(0);
-        txtNama.setText(""); txtMotif.setText("");
-        txtTinggi.setText(""); txtHarga.setText(""); txtStok.setText("0"); txtFoto.setText("");
-        txtDeskripsi.setText(""); tblProduk.clearSelection(); aturTinggiKaret();
+            Produk p = new Produk();
+            p.setIdProduk(idSekarang);
+            p.delete();
+            kosongkanForm();
+            tampilkanData();
+        } catch (SQLException ex) {
+            tampilErrorDatabase(ex);
+        }
     }
 
     private void tampilErrorDatabase(SQLException ex) {
-        JOptionPane.showMessageDialog(this,
-            "Operasi database gagal. Periksa koneksi dan struktur tabel produk.\nDetail: " + ex.getMessage(),
-            "Kesalahan Database", JOptionPane.ERROR_MESSAGE);
+        String pesan = "23503".equals(ex.getSQLState())
+                ? "Produk ini sudah dipakai di pesanan, jadi tidak bisa dihapus."
+                : "Operasi database gagal.\nDetail: " + ex.getMessage();
+        JOptionPane.showMessageDialog(this, pesan, "Kesalahan Database", JOptionPane.ERROR_MESSAGE);
     }
 
+    // ================= FORM <-> PRODUK =================
+
+    /** Membaca isi form menjadi objek Produk. Melempar IllegalArgumentException bila ada yang kurang. */
+    private Produk ambilDariForm() {
+        if (!(cbSprei.isSelected() || cbBedcover.isSelected() || cbPaket.isSelected() || cbSarung.isSelected())) {
+            throw new IllegalArgumentException("Pilih minimal satu kategori.");
+        }
+        if (txtNama.getText().trim().isEmpty()) {
+            throw new IllegalArgumentException("Nama produk wajib diisi.");
+        }
+        if (cmbKain.getSelectedIndex() < 0) {
+            throw new IllegalArgumentException("Pilih jenis kain.");
+        }
+        if (txtFoto.getText().trim().isEmpty()) {
+            throw new IllegalArgumentException("Foto produk wajib dipilih.");
+        }
+
+        Produk p = new Produk();
+        p.setIdProduk(idSekarang);
+        p.setNamaProduk(txtNama.getText().trim());
+        p.setJenisKain(((String) cmbKain.getSelectedItem()).toUpperCase(Locale.ROOT).replace(' ', '_'));
+        p.setMotif(txtMotif.getText().trim());
+        p.setFoto(txtFoto.getText().trim());
+        p.setDeskripsi(txtDeskripsi.getText().trim());
+
+        if (cbSprei.isSelected() || cbPaket.isSelected()) {
+            if (angka(txtTinggi.getText()) <= 0) {
+                throw new IllegalArgumentException("Tinggi sprei wajib diisi.");
+            }
+            p.setTinggiKaret(BigDecimal.valueOf(angka(txtTinggi.getText())));
+            p.setTambahanSetSarungHarga(BigDecimal.valueOf(angka(txtTambahan.getText())));
+        }
+        if (cbSprei.isSelected()) {
+            tambahVariasi(p, tabelSprei, "SPREI");
+        }
+        if (cbBedcover.isSelected()) {
+            tambahVariasi(p, tabelBedcover, "BED_COVER");
+        }
+        if (cbPaket.isSelected()) {
+            tambahVariasi(p, tabelPaket, "PAKET");
+        }
+        if (cbSarung.isSelected()) {
+            if (angka(txtHargaSet.getText()) <= 0) {
+                throw new IllegalArgumentException("Harga sarung per set wajib diisi.");
+            }
+            p.setHargaDasar(BigDecimal.valueOf(angka(txtHargaSet.getText())));
+        }
+        return p;
+    }
+
+    /** Setiap baris tabel yang harganya lebih dari 0 menjadi satu Variasi. */
+    private static void tambahVariasi(Produk p, DefaultTableModel tabel, String jenis) {
+        int jumlah = 0;
+        for (int i = 0; i < tabel.getRowCount(); i++) {
+            long harga = angka(String.valueOf(tabel.getValueAt(i, 2)));
+            if (harga <= 0) {
+                continue;
+            }
+            int[] kasur = ukuran(String.valueOf(tabel.getValueAt(i, 0)));
+            int[] bedcover = ukuran(String.valueOf(tabel.getValueAt(i, 1))); // null untuk sprei ("1 set")
+            Integer isiSarung = "SPREI".equals(jenis) ? (Integer) (int) angka(String.valueOf(tabel.getValueAt(i, 1))) : null;
+            p.tambahVariasi(new Variasi(jenis, kasur[0], kasur[1], bedcover == null ? null : bedcover[0],
+                    bedcover == null ? null : bedcover[1], isiSarung, BigDecimal.valueOf(harga)));
+            jumlah++;
+        }
+        if (jumlah == 0) {
+            throw new IllegalArgumentException("Isi minimal satu harga di tabel: " + tabel.getColumnName(2));
+        }
+    }
+
+    /** Menampilkan produk dari database ke form. */
+    private void isiForm(Produk p) {
+        idSekarang = p.getIdProduk();
+        lblJudul.setText("Edit Produk");
+        txtNama.setText(p.getNamaProduk());
+        cmbKain.setSelectedIndex(-1);
+        for (String kain : KAIN) {
+            if (kain.toUpperCase(Locale.ROOT).replace(' ', '_').equals(p.getJenisKain())) {
+                cmbKain.setSelectedItem(kain);
+            }
+        }
+        txtMotif.setText(teks(p.getMotif()));
+        txtTinggi.setText(p.getTinggiKaret() == null ? "25" : p.getTinggiKaret().toPlainString());
+        txtTambahan.setText(p.getTambahanSetSarungHarga() == null ? "0" : p.getTambahanSetSarungHarga().toPlainString());
+        txtHargaSet.setText(p.getHargaDasar() == null ? "0" : p.getHargaDasar().toPlainString());
+        txtFoto.setText(teks(p.getFoto()));
+        txtDeskripsi.setText(teks(p.getDeskripsi()));
+
+        resetTabel();
+        cbSprei.setSelected(false);
+        cbBedcover.setSelected(false);
+        cbPaket.setSelected(false);
+        cbSarung.setSelected(p.getHargaDasar() != null);
+        for (Variasi v : p.getVariasi()) {
+            String bedcover = v.getPanjangBedcover() == null ? "-" : v.getPanjangBedcover() + " x " + v.getLebarBedcover();
+            if ("SPREI".equals(v.getJenis())) {
+                cbSprei.setSelected(true);
+                isiBaris(tabelSprei, v, (v.getIsiSarung() == null ? 1 : v.getIsiSarung()) + " set");
+            } else if ("BED_COVER".equals(v.getJenis())) {
+                cbBedcover.setSelected(true);
+                isiBaris(tabelBedcover, v, bedcover);
+            } else if ("PAKET".equals(v.getJenis())) {
+                cbPaket.setSelected(true);
+                isiBaris(tabelPaket, v, bedcover);
+            }
+        }
+        aturTampilan();
+    }
+
+    /** Mengisi harga pada baris dengan ukuran kasur yang sama; ukuran baru ditambahkan di bawah. */
+    private static void isiBaris(DefaultTableModel tabel, Variasi v, String detail) {
+        String kasur = v.getPanjangKasur() + " x " + v.getLebarKasur();
+        String harga = v.getHarga().toPlainString();
+        for (int i = 0; i < tabel.getRowCount(); i++) {
+            if (kasur.equals(tabel.getValueAt(i, 0))) {
+                tabel.setValueAt(detail, i, 1);
+                tabel.setValueAt(harga, i, 2);
+                return;
+            }
+        }
+        tabel.addRow(new Object[] {kasur, detail, harga});
+    }
+
+    private void kosongkanForm() {
+        idSekarang = 0;
+        lblJudul.setText("Tambah Produk Baru");
+        txtNama.setText("");
+        cmbKain.setSelectedIndex(-1);
+        txtMotif.setText("");
+        txtTinggi.setText("25");
+        txtTambahan.setText("0");
+        txtHargaSet.setText("0");
+        txtFoto.setText("");
+        txtDeskripsi.setText("");
+        cbSprei.setSelected(true);
+        cbBedcover.setSelected(true);
+        cbPaket.setSelected(true);
+        cbSarung.setSelected(false);
+        resetTabel();
+        tblDaftar.clearSelection();
+        aturTampilan();
+    }
+
+    private void resetTabel() {
+        isiTabel(tabelSprei, ISI);
+        isiTabel(tabelBedcover, BEDCOVER);
+        isiTabel(tabelPaket, BEDCOVER);
+    }
+
+    private void pilihFoto() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("Gambar (JPG, PNG)", "jpg", "jpeg", "png"));
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            txtFoto.setText(chooser.getSelectedFile().getAbsolutePath());
+        }
+    }
+
+    // ================= ALAT BANTU KECIL =================
+
+    private static String teks(String nilai) {
+        return nilai == null ? "" : nilai;
+    }
+
+    /** Membuat kolom teks hanya menerima angka 0-9 (maksimal 12 digit, sesuai numeric(12,0)). */
+    private static JTextField hanyaAngka(JTextField field) {
+        ((AbstractDocument) field.getDocument()).setDocumentFilter(new DocumentFilter() {
+            @Override
+            public void replace(FilterBypass fb, int offset, int length, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                String baru = text == null ? "" : text;
+                if (baru.matches("[0-9]*") && fb.getDocument().getLength() - length + baru.length() <= 12) {
+                    super.replace(fb, offset, length, text, attrs);
+                }
+            }
+
+            @Override
+            public void insertString(FilterBypass fb, int offset, String text, AttributeSet attrs)
+                    throws BadLocationException {
+                replace(fb, offset, 0, text, attrs);
+            }
+        });
+        return field;
+    }
+
+    /** Mengambil angkanya saja: "Rp 130.000" menjadi 130000. */
+    private static long angka(String teks) {
+        String digit = teks.replaceAll("[^0-9]", "");
+        return digit.isEmpty() || digit.length() > 12 ? 0 : Long.parseLong(digit);
+    }
+
+    /** "90 x 200" menjadi {90, 200}; null bila bukan ukuran. */
+    private static int[] ukuran(String teks) {
+        Matcher m = UKURAN.matcher(teks);
+        return m.find() ? new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))} : null;
+    }
+
+    private static DefaultTableModel buatModel(String judulDetail, String judulHarga, String[] detail) {
+        DefaultTableModel model = new DefaultTableModel(new String[] {"Ukuran Kasur (cm)", judulDetail, judulHarga}, 0) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return column == 2; // hanya harga yang boleh diubah
+            }
+        };
+        isiTabel(model, detail);
+        return model;
+    }
+
+    private static void isiTabel(DefaultTableModel model, String[] detail) {
+        model.setRowCount(0);
+        for (int i = 0; i < KASUR.length; i++) {
+            model.addRow(new Object[] {KASUR[i], detail[i], "0"});
+        }
+    }
+
+    /** Tabel lengkap dengan header, supaya bisa ditaruh langsung di panel. */
+    private static JPanel tabel(DefaultTableModel model) {
+        JTable tabel = new JTable(model);
+        tabel.setRowHeight(24);
+        tabel.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE); // sel yang diketik langsung tersimpan
+        tabel.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(hanyaAngka(new JTextField())));
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(tabel.getTableHeader(), BorderLayout.NORTH);
+        panel.add(tabel, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private static JPanel kotak(String judul) {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBorder(BorderFactory.createTitledBorder(judul));
+        return panel;
+    }
+
+    /** Menambah komponen ke panel secara berurutan ke bawah, selebar panel. */
+    private static void tambah(JPanel panel, JComponent isi) {
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridy = panel.getComponentCount();
+        g.weightx = 1;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.insets = new Insets(4, 6, 4, 6);
+        panel.add(isi, g);
+    }
+
+    /** Satu baris: label di kiri, isian di kanan. */
+    private static JPanel baris(String label, JComponent isi) {
+        JLabel teks = new JLabel(label);
+        teks.setPreferredSize(new Dimension(190, 24));
+        JPanel panel = new JPanel(new BorderLayout(8, 0));
+        panel.add(teks, BorderLayout.WEST);
+        panel.add(isi, BorderLayout.CENTER);
+        return panel;
+    }
 }
