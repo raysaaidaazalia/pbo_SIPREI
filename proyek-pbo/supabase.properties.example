@@ -1,0 +1,4 @@
+# Copy this file to supabase.properties and set your Supabase publishable/anon key.
+supabase.url=https://jvoxcqadydisajdfzujf.supabase.co
+supabase.bucket=foto-produk
+supabase.key=sb_publishable_rlQBSj8F-SfsQNZbB9ZR3w_y06oKM7N
