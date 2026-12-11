@@ -94,7 +94,7 @@ public final class Register extends JFrame {
         addField(form, "Nama Lengkap", name, nameError);
         addField(form, "Email", email, emailError);
         addField(form, "Nomor HP", phone, phoneError);
-        addField(form, "Kata Sandi (minimal 8 karakter)", password, passwordError);
+        addField(form, "Kata Sandi (min. 8 karakter, ada huruf kapital)", password, passwordError);
         addField(form, "Konfirmasi Kata Sandi", confirmation, confirmationError);
 
         JButton submit = new JButton("Daftar Akun");
@@ -232,6 +232,13 @@ public final class Register extends JFrame {
             }
             if (value.length > 128) {
                 return label + " maksimal 128 karakter.";
+            }
+            boolean adaKapital = false;
+            for (char c : value) {
+                if (Character.isUpperCase(c)) { adaKapital = true; break; }
+            }
+            if (!adaKapital) {
+                return label + " harus mengandung minimal 1 huruf kapital.";
             }
             return "";
         } finally {

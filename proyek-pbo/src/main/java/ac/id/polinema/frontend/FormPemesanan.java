@@ -121,7 +121,11 @@ public final class FormPemesanan extends JFrame {
             errKeranjang.setText(" ");
             List<Integer> barisTerpilih = keranjang.getBarisTerpilih();
 
-            // Baca data pengiriman dari form → buat objek Pesanan
+            int konfirmasi = JOptionPane.showConfirmDialog(this,
+                    keranjang.ringkasanTerpilih(), "Konfirmasi Checkout",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (konfirmasi != JOptionPane.YES_OPTION) return;
+
             Pesanan pesanan = isianPengiriman.baca(idUser);
 
             // Masukkan semua item yang dicentang ke dalam objek pesanan
@@ -585,6 +589,7 @@ public final class FormPemesanan extends JFrame {
             private static final Rectangle TABEL = new Rectangle(20, 509, 730, 100);
 
             private final List<Pesanan.Item> items = new ArrayList<>();
+            private final List<BigDecimal> hargaVariasiList = new ArrayList<>();
             private final DefaultTableModel model = new DefaultTableModel(
                     new Object[] {"Produk", "Harga variasi", "Ukuran", "Jumlah", "Set tambahan",
                         "Harga set sarung", "Total harga", "Catatan", "Alamat", "Catatan alamat",
@@ -639,6 +644,7 @@ public final class FormPemesanan extends JFrame {
             void tambah(String namaProduk, BigDecimal hargaVariasi, BigDecimal hargaSetSarung,
                     String alamat, String catatanAlamat, String ekspedisi, Pesanan.Item item) {
                 items.add(item);
+                hargaVariasiList.add(hargaVariasi);
                 String ukuran = item.getPanjang() + " x " + item.getLebar();
                 if (item.getTinggi() != null) {
                     ukuran += " x " + item.getTinggi();
@@ -691,9 +697,36 @@ public final class FormPemesanan extends JFrame {
                 baris.sort(java.util.Collections.reverseOrder());
                 for (int index : baris) {
                     items.remove(index);
+                    hargaVariasiList.remove(index);
                     model.removeRow(index);
                 }
                 perbaruiJudul();
+            }
+
+            String ringkasanTerpilih() {
+                List<Integer> baris = getBarisTerpilih();
+                NumberFormat fmt = NumberFormat.getCurrencyInstance(Bantu.LOCALE_ID);
+                StringBuilder sb = new StringBuilder();
+                BigDecimal total = BigDecimal.ZERO;
+                boolean adaCustom = false;
+                for (int i : baris) {
+                    BigDecimal harga = hargaVariasiList.get(i);
+                    boolean custom = harga == null || items.get(i).getTipe() == Pesanan.TipeUkuran.CUSTOM;
+                    if (custom) {
+                        adaCustom = true;
+                    } else {
+                        int jumlah = (int) model.getValueAt(i, 3);
+                        total = total.add(harga.multiply(BigDecimal.valueOf(jumlah)));
+                    }
+                }
+                if (total.compareTo(BigDecimal.ZERO) > 0) {
+                    sb.append("Estimasi total: ").append(fmt.format(total)).append("\n");
+                }
+                if (adaCustom) {
+                    sb.append("* Harga custom ditentukan admin setelah verifikasi.\n");
+                }
+                sb.append("\nLanjutkan checkout?");
+                return sb.toString();
             }
 
             private void perbaruiJudul() {
