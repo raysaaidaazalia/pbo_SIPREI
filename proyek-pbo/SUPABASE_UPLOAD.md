@@ -113,3 +113,119 @@ private static String validateAddress(String value) {
 
 
 & showValidation(addressError, validateAddress(address.getText()))
+
+
+
+
+
+
+add method
+
+
+private static String validateAddress(String value) {
+    String address = value.trim();
+
+    if (address.isEmpty()) {
+        return "Alamat wajib diisi.";
+    }
+
+    if (address.length() < 10) {
+        return "Alamat minimal 10 karakter.";
+    }
+
+    if (address.length() > 255) {
+        return "Alamat maksimal 255 karakter.";
+    }
+
+    return "";
+}
+
+
+
+email modiv
+
+
+private static String validateEmail(String value) {
+    String email = value.trim();
+
+    if (email.isEmpty()) {
+        return "";
+    }
+
+    if (!email.contains("@")) {
+        return "Email harus mengandung simbol @.";
+    }
+
+    if (!email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+        return "Format email tidak valid.";
+    }
+
+    if (email.length() > 150) {
+        return "Email maksimal 150 karakter.";
+    }
+
+    return "";
+}
+
+
+showValidation(emailError,
+        email.getText().trim().isEmpty()
+                ? "Email wajib diisi."
+                : validateEmail(email.getText()))
+
+
+validate password(angka)
+private static String validatePassword(char[] value, String label, boolean required) {
+    try {
+        if (value.length == 0) {
+            return required ? label + " wajib diisi." : "";
+        }
+        if (value.length < 8) {
+            return label + " minimal 8 karakter.";
+        }
+        if (value.length > 128) {
+            return label + " maksimal 128 karakter.";
+        }
+        return "";
+    } finally {
+        Arrays.fill(value, '\0');
+    }
+}
+
+
+delete validasi
+
+del
+if (value.length < 8) {
+    return label + " minimal 8 karakter.";
+}
+
+
+private static String validatePassword(char[] value, String label, boolean required) {
+    try {
+        if (value.length == 0) {
+            return required ? label + " wajib diisi." : "";
+        }
+
+        if (value.length > 128) {
+            return label + " maksimal 128 karakter.";
+        }
+
+        boolean hasNumber = false;
+
+        for (char character : value) {
+            if (Character.isDigit(character)) {
+                hasNumber = true;
+                break;
+            }
+        }
+
+        if (!hasNumber) {
+            return label + " harus mengandung minimal satu angka.";
+        }
+
+        return "";
+    } finally {
+        Arrays.fill(value, '\0');
+    }
+}
